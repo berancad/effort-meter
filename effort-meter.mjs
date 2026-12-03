@@ -16,6 +16,7 @@ import { createHash } from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import { pathToFileURL } from 'node:url';
 
 // ---------------------------------------------------------------------------
 // Аргументы командной строки
@@ -26,23 +27,41 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
 Использование: effort-meter.mjs [опции]
 
 Опции:
-  --project <dir>    Корень проекта (по умолчанию: текущий каталог)
+  --project <dir>    Корень проекта (по умолчанию: текущий каталог); алиас -p
   --db <file>        Путь к opencode.db (по умолчанию: ~/.local/share/opencode/opencode.db)
   --since <when>     Только сессии не раньше времени (ISO-дата или epoch ms)
   --until <when>     Только сессии не позже времени (ISO-дата или epoch ms)
-  --out <file>       Путь к отчёту (по умолчанию: reports/<проект>-<дата>.md)
-  --format <fmt>     md | html | json (по умолчанию: md)
-  --top <n>          Сколько топ-инструментов на модель (по умолчанию: 12)
-  --span-cap <мин>   Ходы дольше этого считать простоем (по умолчанию: 10)
-  --effort-k <n>     Опорная точка кривой усилий a/(a+k) (по умолчанию: 40)
+  --out <file>       Путь к отчёту (по умолчанию: reports/<проект>-<дата>.md); алиас -o
+  --format <fmt>     md | html | json (по умолчанию: md); алиас -f
+  --top <n>          Сколько топ-инструментов на модель, целое ≥ 1 (по умолчанию: 12)
+  --span-cap <мин>   Ходы дольше этого считать простоем, число ≥ 0 (по умолчанию: 10)
+  --effort-k <n>     Опорная точка кривой усилий a/(a+k), число > 0 (по умолчанию: 40)
   --stdout           Печатать отчёт в stdout вместе с записью в файл
-  -h, --help         Показать эту справку
+  -h, --help         Показать эту справку (источник не читается)
 
+Коды возврата: 0 — успех, 2 — ошибка ввода (неизвестная опция, битое значение,
+недоступный источник). Диагностика идёт в stderr.
 Основа: наблюдательная (уже накопленные сессии), без контролируемых прогонов.
 Источник: локальная opencode.db и её таблицы сессий/частей, только чтение.
 `;
 
 function parseArgs(argv) {
+  const intOption = (name, raw, min) => {
+    const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
+    if (String(raw).trim() === '' || !Number.isInteger(n) || n < min) {
+      throw new Error(`${name}: ожидается целое ≥ ${min}, получено "${raw}"`);
+    }
+    return n;
+  };
+  const numOption = (name, raw, { min = null, gt = null } = {}) => {
+    const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
+    if (String(raw).trim() === '' || !Number.isFinite(n) || (min != null && n < min) || (gt != null && n <= gt)) {
+      const rule = gt != null ? `> ${gt}` : `≥ ${min}`;
+      throw new Error(`${name}: ожидается число ${rule}, получено "${raw}"`);
+    }
+    return n;
+  };
+
   const opts = {
     project: process.cwd(),
     db: path.join(os.homedir(), '.local', 'share', 'opencode', 'opencode.db'),
@@ -70,15 +89,18 @@ function parseArgs(argv) {
       case '--until': opts.until = parseWhen(next()); break;
       case '--out': case '-o': opts.out = next(); break;
       case '--format': case '-f': opts.format = next(); break;
-      case '--top': opts.top = Number.parseInt(next(), 10); break;
-      case '--span-cap': opts.spanCap = Number.parseFloat(next()); break;
-      case '--effort-k': opts.effortK = Number.parseFloat(next()); break;
+      case '--top': opts.top = next(); break;
+      case '--span-cap': opts.spanCap = next(); break;
+      case '--effort-k': opts.effortK = next(); break;
       case '--stdout': opts.stdout = true; break;
       case '-h': case '--help': opts.help = true; break;
       default: throw new Error(`Неизвестная опция: ${a}`);
     }
   }
   if (!['md', 'html', 'json'].includes(opts.format)) throw new Error(`Неподдерживаемый формат: ${opts.format}`);
+  opts.top = intOption('--top', opts.top, 1);
+  opts.spanCap = numOption('--span-cap', opts.spanCap, { min: 0 });
+  opts.effortK = numOption('--effort-k', opts.effortK, { gt: 0 });
   return opts;
 }
 
@@ -135,6 +157,22 @@ const BAND_LABEL = { light: 'Слабый', moderate: 'Умеренный', heav
 const BAND_LIST = 'Слабый / Умеренный / Тяжёлый / Очень тяжёлый';
 const bandKey = (i) => (i < 25 ? 'light' : i < 50 ? 'moderate' : i < 75 ? 'heavy' : 'veryheavy');
 
+// Квантиль по отсортированному массиву с линейной интерполяцией.
+// Пустой массив → 0; q принимается в диапазоне 0..1.
+function quantile(sorted, q) {
+  if (!sorted.length) return 0;
+  const pos = (sorted.length - 1) * q;
+  const lo = Math.floor(pos), hi = Math.ceil(pos);
+  return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
+}
+
+// Effort Index 0–100: насыщающаяся абсолютная кривая a/(a+K).
+function effortIndex(medianActions, k = 40) {
+  const median = Number.isFinite(medianActions) ? medianActions : 0;
+  const ref = Number.isFinite(k) && k > 0 ? k : 40;
+  return Math.round((100 * median) / (median + ref));
+}
+
 // Группировка имени инструмента в укрупнённые категории.
 function bucketOf(name) {
   switch (name) {
@@ -162,6 +200,20 @@ function openReadOnly(dbPath) {
   return db;
 }
 
+// Проверки схемы: источник эволюционирует, необязательные таблицы/колонки
+// не должны ронять отчёт.
+function hasTable(db, name) {
+  try {
+    return Boolean(db.prepare("SELECT 1 FROM sqlite_master WHERE type IN ('table','view') AND name = ?").get(name));
+  } catch { return false; }
+}
+
+function hasColumn(db, table, column) {
+  try {
+    return db.prepare(`PRAGMA table_info(${table})`).all().some((r) => r.name === column);
+  } catch { return false; }
+}
+
 function fileDigest(file) {
   try {
     return createHash('sha256').update(fs.readFileSync(file)).digest('hex').slice(0, 12);
@@ -172,6 +224,11 @@ function fileDigest(file) {
 // поэтому возвращаем все подходящие project id — агрегат их объединяет.
 function resolveProject(db, dir) {
   const abs = path.resolve(dir);
+  if (!hasTable(db, 'project')) {
+    return {
+      project: { worktree: abs, name: path.basename(abs), ids: [], viaFallback: true },
+    };
+  }
   const rows = db.prepare('SELECT id, worktree, name FROM project').all();
   const counts = new Map(
     db.prepare('SELECT project_id, COUNT(*) c FROM session_v2 GROUP BY project_id').all()
@@ -225,10 +282,9 @@ function aggregate(db, project, opts) {
   if (opts.until != null) { where.push('s.time_created <= ?'); params.push(opts.until); }
   const timeFilter = where.join(' AND ');
 
+  const parentExpr = hasColumn(db, 'session_v2', 'parent_id') ? 's.parent_id' : 'NULL AS parent_id';
   const sessions = db.prepare(
-    `SELECT s.id, s.parent_id, s.directory, s.title, s.model,
-            s.tokens_input, s.tokens_output, s.tokens_reasoning,
-            s.tokens_cache_read, s.tokens_cache_write, s.cost,
+    `SELECT s.id, ${parentExpr},
             s.time_created, s.time_updated
        FROM session_v2 s
       WHERE ${timeFilter}
@@ -242,17 +298,26 @@ function aggregate(db, project, opts) {
         AND m.type = 'assistant'`,
   ).all(...params);
 
-  const parts = db.prepare(
-    `SELECT p.message_id, p.session_id, p.data
-       FROM session_part p
-      WHERE p.session_id IN (SELECT s.id FROM session_v2 s WHERE ${timeFilter})
-        AND p.type = 'tool'`,
-  ).all(...params);
+  const partsAvailable = hasTable(db, 'session_part')
+    && hasColumn(db, 'session_part', 'message_id')
+    && hasColumn(db, 'session_part', 'session_id')
+    && hasColumn(db, 'session_part', 'type')
+    && hasColumn(db, 'session_part', 'data');
+  const parts = partsAvailable
+    ? db.prepare(
+      `SELECT p.message_id, p.session_id, p.data
+         FROM session_part p
+        WHERE p.session_id IN (SELECT s.id FROM session_v2 s WHERE ${timeFilter})
+          AND p.type = 'tool'`,
+    ).all(...params)
+    : [];
 
   // Сообщение -> владелец-модель + вызовы инструментов внутри content.
   // (OpenCode <2.4 держал вызовы в `data.content[]`; >=2.4 — в session_part.)
   const messageMeta = new Map();
   const models = new Map();
+  // Частичные данные не должны выглядеть полными: помечаем отчёт.
+  let partial = false;
 
   // Активность по сессиям: позже склеиваем сессии в задачи (родитель + субагенты).
   const sessionStats = new Map();
@@ -296,6 +361,8 @@ function aggregate(db, project, opts) {
   for (const m of messages) {
     const data = jparse(m.data, {});
     const model = data.model || {};
+    if (!model.id) partial = true;
+    if (!data.tokens || typeof data.tokens !== 'object') partial = true;
     const key = model.id ? `${model.providerID || '?'}/${model.id}` : 'unknown/unknown';
     const entry = modelEntry(key);
     entry.provider = model.providerID || entry.provider;
@@ -442,12 +509,6 @@ function aggregate(db, project, opts) {
   // Усилие — на задачу, чтобы объём сессий не доминировал. Индекс использует
   // устойчивую насыщающуюся кривую a/(a+K), поэтому сравним между прогонами.
   const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 40;
-  const quantile = (sorted, q) => {
-    if (!sorted.length) return 0;
-    const pos = (sorted.length - 1) * q;
-    const lo = Math.floor(pos), hi = Math.ceil(pos);
-    return sorted[lo] + (sorted[hi] - sorted[lo]) * (pos - lo);
-  };
 
   for (const m of modelList) {
     const actions = tasks.size
@@ -457,7 +518,7 @@ function aggregate(db, project, opts) {
     m.taskCount = actions.length;
     m.medActions = Math.round(quantile(actions, 0.5));
     m.p90Actions = Math.round(quantile(actions, 0.9));
-    m.effortIndex = Math.round((100 * m.medActions) / (m.medActions + effortK));
+    m.effortIndex = effortIndex(m.medActions, effortK);
     m.effortBand = bandKey(m.effortIndex);
   }
   // Пересортировка моделей по усилию для главного вида.
@@ -489,10 +550,9 @@ function aggregate(db, project, opts) {
   const allActions = [...tasks.values()].map((t) => t.actions).sort((a, b) => a - b);
 
   return {
-    generatedAt: Date.now(),
     basis: 'observational',
     project,
-    source: { db: opts.db, digest: fileDigest(opts.db), readOnly: true },
+    source: { db: opts.db, digest: fileDigest(opts.db), readOnly: true, partial },
     window: { since: opts.since, until: opts.until, first, last },
     spanCapMinutes: opts.spanCap ?? 10,
     effort: {
@@ -524,8 +584,8 @@ function renderMarkdown(r) {
   L.push(`- Проект: \`${project.worktree}\``);
   L.push(`- Сессии: ${totals.sessions} (родительских: ${totals.parents}, субагентских: ${totals.subagents})`);
   L.push(`- Окно: ${fmtDate(r.window.first)} → ${fmtDate(r.window.last)}`);
-  L.push(`- Сформировано: ${fmtDate(r.generatedAt)}`);
   L.push(`- Источник: \`${r.source.db}\` (открыта только на чтение) · отпечаток \`${r.source.digest}\``);
+  if (r.source.partial) L.push('- Часть полей источника отсутствовала: значения показаны как `0`/`н/д`, отчёт построен на частичных данных.');
   L.push('');
 
   if (totals.steps === 0) {
@@ -614,6 +674,7 @@ function renderMarkdown(r) {
   L.push(`- **Простои** — ходы длиннее ${r.spanCapMinutes} мин отбрасываются как простой (сон, зависшая локация); увеличьте через \`--span-cap\`.`);
   L.push('- **Ошибки** — вызовы инструментов со статусом `error`, доля от всех вызовов; `running` отдельно учитывается как «незавершённые».');
   L.push('- **Субагенты** — дочерние сессии входят в тот же проект; каждой модели засчитывается работа, которую она реально сделала.');
+  L.push('- **Атрибуция задачи** — задача целиком засчитывается модели, сделавшей в ней больше всего шагов; работа остальных участников остаётся в суммах по моделям.');
   L.push('- **Code Mode** — вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.');
   L.push('- **Схема** — вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.');
   L.push('- **Токены** — вход / выход / reasoning, плюс кэш чтение/запись; стоимость намеренно вне рамок.');
@@ -723,9 +784,9 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   H.push(`<div><dt>Проект</dt><dd><code>${e(project.worktree)}</code></dd></div>`);
   H.push(`<div><dt>Сессии</dt><dd>${totals.sessions} (родительских: ${totals.parents}, субагентских: ${totals.subagents})</dd></div>`);
   H.push(`<div><dt>Окно</dt><dd>${e(fmtDate(r.window.first))} → ${e(fmtDate(r.window.last))}</dd></div>`);
-  H.push(`<div><dt>Сформировано</dt><dd>${e(fmtDate(r.generatedAt))}</dd></div>`);
   H.push(`<div><dt>Источник</dt><dd><code>${e(r.source.db)}</code> · отпечаток <code>${e(r.source.digest)}</code></dd></div>`);
   H.push('</dl></header>');
+  if (r.source.partial) H.push('<p class="note">Часть полей источника отсутствовала: значения показаны как <code>0</code>/<code>н/д</code>, отчёт построен на частичных данных.</p>');
 
   if (totals.steps === 0) {
     H.push('<section><p class="muted">Для этого проекта/окна не найдено активности ассистента.</p></section></div></body></html>');
@@ -851,6 +912,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     ['Простои', `ходы длиннее ${r.spanCapMinutes} мин отбрасываются как простой (сон, зависшая локация); увеличьте через \`--span-cap\`.`],
     ['Ошибки', 'вызовы инструментов со статусом `error`, доля от всех вызовов; `running` отдельно учитывается как «незавершённые».'],
     ['Субагенты', 'дочерние сессии входят в тот же проект; каждой модели засчитывается работа, которую она реально сделала.'],
+    ['Атрибуция задачи', 'задача целиком засчитывается модели, сделавшей в ней больше всего шагов; работа остальных участников остаётся в суммах по моделям.'],
     ['Code Mode', 'вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.'],
     ['Схема', 'вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.'],
     ['Токены', 'вход / выход / reasoning, плюс кэш чтение/запись; стоимость намеренно вне рамок.'],
@@ -892,7 +954,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   }
   H.push('</section>');
 
-  H.push(`<footer>Effort Meter · ${e(fmtDate(r.generatedAt))} · источник <code>${e(r.source.db)}</code></footer>`);
+  H.push(`<footer>Effort Meter · наблюдательный отчёт · источник <code>${e(r.source.db)}</code></footer>`);
   H.push('</div></body></html>');
   return H.join('\n') + '\n';
 }
@@ -907,40 +969,76 @@ function main() {
   catch (err) { console.error(`ошибка: ${err.message}\n`); process.stderr.write(HELP); process.exit(2); }
   if (opts.help) { process.stdout.write(HELP); return; }
 
-  const digestBefore = fileDigest(opts.db);
-  const db = openReadOnly(opts.db);
-  let result;
   try {
-    const { project, viaFallback } = resolveProject(db, opts.project);
-    const resolved = { ...project, resolvedVia: viaFallback ? 'каталог (нет строки проекта)' : 'строка проекта' };
-    result = aggregate(db, resolved, opts);
-  } finally {
-    db.close();
+    if (opts.since != null && opts.until != null && opts.since > opts.until) {
+      console.error('предупреждение: --since позже --until — выборка будет пустой');
+    }
+
+    const digestBefore = fileDigest(opts.db);
+    const db = openReadOnly(opts.db);
+    let result;
+    try {
+      const { project } = resolveProject(db, opts.project);
+      const resolved = { ...project, resolvedVia: project.viaFallback ? 'каталог (нет строки проекта)' : 'строка проекта' };
+      result = aggregate(db, resolved, opts);
+    } finally {
+      db.close();
+    }
+    const digestAfter = fileDigest(opts.db);
+    result.source.digestBefore = digestBefore;
+    result.source.digestAfter = digestAfter;
+    result.source.unchanged = digestBefore === digestAfter;
+
+    const stamp = new Date().toISOString().slice(0, 10);
+    const ext = opts.format === 'json' ? 'json' : opts.format === 'html' ? 'html' : 'md';
+    const outPath = opts.out || path.join('reports', `${slugify(result.project.name || path.basename(result.project.worktree))}-${stamp}.${ext}`);
+
+    const body = opts.format === 'json'
+      ? JSON.stringify(result, null, 2) + '\n'
+      : opts.format === 'html' ? renderHtml(result) : renderMarkdown(result);
+    fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+    fs.writeFileSync(outPath, body);
+
+    if (opts.stdout) process.stdout.write(body);
+
+    const { totals } = result;
+    console.error(
+      `отчёт: ${outPath}\n` +
+      `проект: ${result.project.worktree}\n` +
+      `моделей: ${result.models.length} · сессий: ${totals.sessions} (${totals.parents}+${totals.subagents}) · шагов: ${totals.steps} · вызовов: ${totals.toolCalls} (${totals.failed} с ошибкой)\n` +
+      `отпечаток БД: ${digestBefore} → ${digestAfter} (${result.source.unchanged ? 'без изменений' : 'изменена другими процессами'})`,
+    );
+  } catch (err) {
+    console.error(`ошибка: ${err.message}`);
+    process.exit(2);
   }
-  const digestAfter = fileDigest(opts.db);
-  result.source.digestBefore = digestBefore;
-  result.source.digestAfter = digestAfter;
-  result.source.unchanged = digestBefore === digestAfter;
-
-  const stamp = new Date(result.generatedAt).toISOString().slice(0, 10);
-  const ext = opts.format === 'json' ? 'json' : opts.format === 'html' ? 'html' : 'md';
-  const outPath = opts.out || path.join('reports', `${slugify(result.project.name || path.basename(result.project.worktree))}-${stamp}.${ext}`);
-
-  const body = opts.format === 'json'
-    ? JSON.stringify(result, null, 2) + '\n'
-    : opts.format === 'html' ? renderHtml(result) : renderMarkdown(result);
-  fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
-  fs.writeFileSync(outPath, body);
-
-  if (opts.stdout) process.stdout.write(body);
-
-  const { totals } = result;
-  console.error(
-    `отчёт: ${outPath}\n` +
-    `проект: ${result.project.worktree}\n` +
-    `моделей: ${result.models.length} · сессий: ${totals.sessions} (${totals.parents}+${totals.subagents}) · шагов: ${totals.steps} · вызовов: ${totals.toolCalls} (${totals.failed} с ошибкой)\n` +
-    `отпечаток БД: ${digestBefore} → ${digestAfter} (${result.source.unchanged ? 'без изменений' : 'изменена другими процессами'})`,
-  );
 }
 
-main();
+// Запускаем CLI только при прямом вызове файла: тесты импортируют функции.
+const invokedDirectly = process.argv[1]
+  ? pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url
+  : false;
+if (invokedDirectly) main();
+
+export {
+  parseArgs,
+  parseWhen,
+  bucketOf,
+  quantile,
+  effortIndex,
+  bandKey,
+  fmtDuration,
+  fmtInt,
+  fmtDate,
+  slugify,
+  openReadOnly,
+  hasTable,
+  hasColumn,
+  fileDigest,
+  resolveProject,
+  aggregate,
+  renderMarkdown,
+  renderHtml,
+  main,
+  BUCKETS,
+};

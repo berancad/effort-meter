@@ -1,0 +1,144 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { runCli } from './helpers/run-cli.mjs';
+import { writeFixture } from './helpers/fixture.mjs';
+
+function today() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function tempDir(t) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'effort-cli-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  return dir;
+}
+
+function fixture(t, name = 'effort-project') {
+  const fx = writeFixture({
+    project: { id: `p-${name}`, worktree: `/tmp/${name}`, name },
+    sessions: [{ id: 's1', timeCreated: 2_000 }],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a', tokens: { input: 10, output: 5 } },
+    ],
+    parts: [{ messageId: 'm1', sessionId: 's1', name: 'read' }],
+  });
+  t.after(() => fx.cleanup());
+  return fx;
+}
+
+test('--help: код 0, опции с дефолтами и алиасами', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /--top <n>/);
+  assert.match(r.stdout, /алиас -p/);
+  assert.match(r.stdout, /Коды возврата/);
+  assert.doesNotMatch(r.stderr, /ошибка/);
+});
+
+test('ошибки ввода дают код 2 и сообщение в stderr', () => {
+  for (const args of [
+    ['--format', 'pdf'],
+    ['--top', 'abc'],
+    ['--top', '0'],
+    ['--span-cap', '-1'],
+    ['--effort-k', '0'],
+    ['--unknown'],
+    ['--db', '/nope/opencode.db'],
+    ['--since', 'не-дата'],
+  ]) {
+    const r = runCli(args);
+    assert.equal(r.code, 2, `аргументы: ${args.join(' ')}`);
+    assert.match(r.stderr, /ошибка:/);
+  }
+});
+
+test('US2: повторный запуск даёт побайтно идентичный отчёт', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+
+  for (const format of ['json', 'md', 'html']) {
+    const a = path.join(dir, `a.${format}`);
+    const b = path.join(dir, `b.${format}`);
+    assert.equal(runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--format', format, '--out', a]).code, 0);
+    assert.equal(runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--format', format, '--out', b]).code, 0);
+    assert.equal(fs.readFileSync(a, 'utf8'), fs.readFileSync(b, 'utf8'), `${format} должен быть детерминирован`);
+  }
+});
+
+test('US3: имя по умолчанию и разделение форматов', (t) => {
+  const fx = fixture(t, 'my-project');
+  const cwd = tempDir(t);
+
+  const md = runCli(['--db', fx.dbPath, '--project', fx.projectPath], { cwd });
+  assert.equal(md.code, 0, md.stderr);
+  const mdPath = path.join(cwd, 'reports', `my-project-${today()}.md`);
+  assert.ok(fs.existsSync(mdPath));
+
+  const html = runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--format', 'html'], { cwd });
+  assert.equal(html.code, 0, html.stderr);
+  assert.ok(fs.existsSync(path.join(cwd, 'reports', `my-project-${today()}.html`)));
+  assert.ok(fs.existsSync(mdPath), 'Markdown не затёрт HTML-отчётом');
+});
+
+test('US3: отчёт другого проекта не перезаписывает чужой', (t) => {
+  const one = fixture(t, 'project-one');
+  const two = fixture(t, 'project-two');
+  const cwd = tempDir(t);
+
+  assert.equal(runCli(['--db', one.dbPath, '--project', one.projectPath], { cwd }).code, 0);
+  const first = fs.readFileSync(path.join(cwd, 'reports', `project-one-${today()}.md`), 'utf8');
+
+  assert.equal(runCli(['--db', two.dbPath, '--project', two.projectPath], { cwd }).code, 0);
+  assert.equal(fs.readFileSync(path.join(cwd, 'reports', `project-one-${today()}.md`), 'utf8'), first);
+  assert.ok(fs.existsSync(path.join(cwd, 'reports', `project-two-${today()}.md`)));
+});
+
+test('US3: --stdout печатает отчёт и не отменяет запись файла', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+  const out = path.join(dir, 'report.md');
+  const r = runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--out', out, '--stdout']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stdout, /# Effort Meter/);
+  assert.ok(fs.existsSync(out));
+});
+
+test('US2: пустой проект и пустой период завершаются успешно', (t) => {
+  const empty = writeFixture({ sessions: [], messages: [], parts: [] });
+  t.after(() => empty.cleanup());
+  const dir = tempDir(t);
+
+  const zero = runCli(['--db', empty.dbPath, '--project', empty.projectPath, '--out', path.join(dir, 'zero.md')]);
+  assert.equal(zero.code, 0, zero.stderr);
+  assert.match(fs.readFileSync(path.join(dir, 'zero.md'), 'utf8'), /не найдено активности/);
+
+  const window = runCli([
+    '--db', empty.dbPath, '--project', empty.projectPath,
+    '--since', '2000-01-01', '--until', '2000-01-02',
+    '--out', path.join(dir, 'window.json'), '--format', 'json',
+  ]);
+  assert.equal(window.code, 0, window.stderr);
+});
+
+test('US2: --since позже --until предупреждает, но не падает', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+  const r = runCli([
+    '--db', fx.dbPath, '--project', fx.projectPath,
+    '--since', '2026-01-02', '--until', '2026-01-01',
+    '--out', path.join(dir, 'backwards.md'),
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /предупреждение/);
+});
+
+test('US2: живой источник не меняется после запуска CLI', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+  const before = fx.digest();
+  assert.equal(runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--out', path.join(dir, 'r.md')]).code, 0);
+  assert.equal(fx.digest(), before);
+});

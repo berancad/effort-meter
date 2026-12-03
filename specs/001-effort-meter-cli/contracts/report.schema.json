@@ -1,0 +1,141 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/berancad/effort-meter/specs/001-effort-meter-cli/contracts/report.schema.json",
+  "title": "Effort Meter report",
+  "type": "object",
+  "required": ["basis", "project", "source", "window", "effort", "totals", "models", "modelsByEffort", "top"],
+  "additionalProperties": false,
+  "properties": {
+    "basis": { "const": "observational" },
+    "project": {
+      "type": "object",
+      "required": ["worktree", "name", "ids", "viaFallback", "resolvedVia"],
+      "properties": {
+        "worktree": { "type": "string" },
+        "name": { "type": "string" },
+        "ids": { "type": "array", "items": { "type": "string" } },
+        "viaFallback": { "type": "boolean" },
+        "resolvedVia": { "type": "string" }
+      }
+    },
+    "source": {
+      "type": "object",
+      "required": ["db", "digest", "readOnly", "digestBefore", "digestAfter", "unchanged", "partial"],
+      "properties": {
+        "db": { "type": "string" },
+        "digest": { "type": "string" },
+        "readOnly": { "const": true },
+        "digestBefore": { "type": "string" },
+        "digestAfter": { "type": "string" },
+        "unchanged": { "type": "boolean" },
+        "partial": { "type": "boolean" }
+      }
+    },
+    "window": {
+      "type": "object",
+      "required": ["since", "until", "first", "last"],
+      "properties": {
+        "since": { "type": ["integer", "null"] },
+        "until": { "type": ["integer", "null"] },
+        "first": { "type": ["integer", "null"] },
+        "last": { "type": ["integer", "null"] }
+      }
+    },
+    "spanCapMinutes": { "type": "number", "minimum": 0 },
+    "effort": {
+      "type": "object",
+      "required": ["unit", "referenceK", "tasksInScope", "medianActions", "p90Actions"],
+      "properties": {
+        "unit": { "type": "string" },
+        "referenceK": { "type": "number", "exclusiveMinimum": 0 },
+        "tasksInScope": { "type": "integer", "minimum": 0 },
+        "medianActions": { "type": "integer", "minimum": 0 },
+        "p90Actions": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "totals": { "$ref": "#/definitions/totals" },
+    "models": { "type": "array", "items": { "$ref": "#/definitions/model" } },
+    "modelsByEffort": { "type": "array", "items": { "$ref": "#/definitions/model" } },
+    "top": { "type": "integer", "minimum": 1 }
+  },
+  "definitions": {
+    "tokens": {
+      "type": "object",
+      "required": ["input", "output", "reasoning", "cacheRead", "cacheWrite"],
+      "properties": {
+        "input": { "type": "integer", "minimum": 0 },
+        "output": { "type": "integer", "minimum": 0 },
+        "reasoning": { "type": "integer", "minimum": 0 },
+        "cacheRead": { "type": "integer", "minimum": 0 },
+        "cacheWrite": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "totals": {
+      "type": "object",
+      "required": ["sessions", "parents", "subagents", "steps", "toolCalls", "failed", "tokens", "generationMs", "idleSkipped"],
+      "properties": {
+        "sessions": { "type": "integer", "minimum": 0 },
+        "parents": { "type": "integer", "minimum": 0 },
+        "subagents": { "type": "integer", "minimum": 0 },
+        "steps": { "type": "integer", "minimum": 0 },
+        "toolCalls": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "tokens": { "$ref": "#/definitions/tokens" },
+        "generationMs": { "type": "integer", "minimum": 0 },
+        "idleSkipped": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "tools": {
+      "type": "object",
+      "required": ["total", "failed", "unfinished", "buckets", "names"],
+      "properties": {
+        "total": { "type": "integer", "minimum": 0 },
+        "failed": { "type": "integer", "minimum": 0 },
+        "unfinished": { "type": "integer", "minimum": 0 },
+        "buckets": {
+          "type": "object",
+          "required": ["read", "edit", "grep", "glob", "shell", "other"],
+          "additionalProperties": false,
+          "properties": {
+            "read": { "type": "integer", "minimum": 0 },
+            "edit": { "type": "integer", "minimum": 0 },
+            "grep": { "type": "integer", "minimum": 0 },
+            "glob": { "type": "integer", "minimum": 0 },
+            "shell": { "type": "integer", "minimum": 0 },
+            "other": { "type": "integer", "minimum": 0 }
+          }
+        },
+        "names": {
+          "type": "array",
+          "items": {
+            "type": "array",
+            "minItems": 2,
+            "maxItems": 2,
+            "items": [{ "type": "string" }, { "type": "integer", "minimum": 1 }]
+          }
+        }
+      }
+    },
+    "model": {
+      "type": "object",
+      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "effortIndex", "effortBand"],
+      "properties": {
+        "key": { "type": "string" },
+        "provider": { "type": ["string", "null"] },
+        "id": { "type": ["string", "null"] },
+        "sessions": { "type": "array", "items": { "type": "string" } },
+        "steps": { "type": "integer", "minimum": 0 },
+        "generationMs": { "type": "integer", "minimum": 0 },
+        "idleSkipped": { "type": "integer", "minimum": 0 },
+        "tokens": { "$ref": "#/definitions/tokens" },
+        "tools": { "$ref": "#/definitions/tools" },
+        "taskActions": { "type": "array", "items": { "type": "integer", "minimum": 0 } },
+        "taskCount": { "type": "integer", "minimum": 0 },
+        "medActions": { "type": "integer", "minimum": 0 },
+        "p90Actions": { "type": "integer", "minimum": 0 },
+        "effortIndex": { "type": "integer", "minimum": 0, "maximum": 100 },
+        "effortBand": { "enum": ["light", "moderate", "heavy", "veryheavy"] }
+      }
+    }
+  }
+}
