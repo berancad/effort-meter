@@ -1,0 +1,921 @@
+{
+  "version": 3,
+  "revision": 7,
+  "project": "model-effort-comparison",
+  "title": "Model effort comparison in OpenCode",
+  "summary": "Discovery of a way to compare how different models work in OpenCode by the effort their agents expend, for a team benchmark report owned by the stakeholder. The product is classified as general with the evaluation overlay (repeatable-quality). The first version is an observational report over existing sessions of one project, measuring tool activity, reliability, wall-clock time, steps, and tokens, reading only the local OpenCode database and its built-in stats payload.",
+  "profiles": [
+    {
+      "product": "general",
+      "tags": [
+        "repeatable-quality"
+      ],
+      "overlays": [
+        "evaluation"
+      ],
+      "dimensions": [
+        {
+          "id": "purpose",
+          "question": "What outcome should the product achieve, and for whom?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "scope",
+          "question": "What work belongs inside the product's scope, and where are its boundaries?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "stakeholders",
+          "question": "Who uses, approves, or is affected by this product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "success",
+          "question": "What observable result would tell stakeholders that the product works?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "constraints",
+          "question": "What limits, dependencies, or obligations shape the product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "evaluation-cases",
+          "question": "Which representative cases should demonstrate success, failure, and recovery?",
+          "required": true,
+          "source": "evaluation"
+        },
+        {
+          "id": "acceptance-owner",
+          "question": "Who reviews the results, and what evidence is sufficient for acceptance?",
+          "required": true,
+          "source": "evaluation"
+        }
+      ],
+      "secondary_products": [],
+      "absent_tags": [
+        "access-barriers",
+        "cross-team-handoff",
+        "delegated-signature",
+        "external-actions",
+        "facility-approval",
+        "material-legal-issue",
+        "sensitive-data",
+        "structural-work"
+      ],
+      "unresolved_overlays": [],
+      "unresolved_dimensions": [],
+      "inapplicable_overlays": [
+        "accessibility",
+        "security"
+      ],
+      "inapplicable_dimensions": [
+        {
+          "id": "accessible-task-completion",
+          "question": "Which task encounters an access barrier, what alternative lets the person complete it, and who has tried it?",
+          "required": false,
+          "source": "accessibility"
+        },
+        {
+          "id": "authority",
+          "question": "Which actions require approval, and who can grant it?",
+          "required": true,
+          "source": "security"
+        },
+        {
+          "id": "information-handling",
+          "question": "What information may be accessed, retained, or shared, and by whom?",
+          "required": true,
+          "source": "security"
+        }
+      ],
+      "template_versions": {
+        "general": 1,
+        "accessibility": 1,
+        "evaluation": 1,
+        "security": 1
+      },
+      "readiness_criteria": [
+        {
+          "criterion": {
+            "id": "baseline-review",
+            "description": "The stakeholder reviews the discovery baseline and its supporting evidence.",
+            "kind": "review",
+            "role": "stakeholder",
+            "on_failure": "block"
+          },
+          "source": "general",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "evaluation-plan-review",
+            "description": "The acceptance owner reviews the proposed evaluation cases.",
+            "kind": "review",
+            "role": "acceptance-owner",
+            "on_failure": "block"
+          },
+          "source": "evaluation",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "information-handling-approval",
+            "description": "The designated authority approves the proposed handling of information and external actions.",
+            "kind": "approval",
+            "role": "handling-authority",
+            "on_failure": "block"
+          },
+          "source": "security",
+          "unresolved_tags": [],
+          "applicability": "inapplicable"
+        }
+      ],
+      "confirmed_by": [
+        "answer-classification-general-confirmed"
+      ]
+    }
+  ],
+  "records": [
+    {
+      "id": "brief-model-effort-comparison",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "Stakeholder wants to compare how different models perform in OpenCode. Proposed axis: the effort agents expend to solve a task, such as how many tools were applied and how many times files were read. Assumed data source: OpenCode session logs. The comparison should be displayed in the most convenient way possible, possibly inside OpenCode itself or a simpler form.",
+      "dimensions": [],
+      "refs": [],
+      "source": "stakeholder message in this OpenCode session, 2026-12-03"
+    },
+    {
+      "id": "preference-effort-metrics",
+      "kind": "preference",
+      "status": "recorded",
+      "text": "Stakeholder favors measuring agent effort through observable activity counts (tool applications, file reads) and favors a convenient display of the comparison.",
+      "dimensions": [],
+      "refs": [
+        "brief-model-effort-comparison"
+      ]
+    },
+    {
+      "id": "answer-classification-question",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "When asked to classify the product, the stakeholder hesitated between general and agent-skill and asked which option is simpler or more convenient.",
+      "dimensions": [],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-03"
+    },
+    {
+      "id": "answer-audience-team-report",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder said the effort comparison should support a report or benchmark for the team.",
+      "dimensions": [
+        "purpose",
+        "stakeholders"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-03"
+    },
+    {
+      "id": "answer-display-undecided",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder left the display surface undecided and wants to settle it after it is clear which metrics are available.",
+      "dimensions": [],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-03"
+    },
+    {
+      "id": "answer-classification-general-confirmed",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder confirmed general as the primary product type for this discovery, keeping agent-skill as a possible later secondary type.",
+      "dimensions": [],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-03"
+    },
+    {
+      "id": "answer-metrics-selected",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder selected these effort metrics: tool activity (calls by name, including file reads and edits), reliability (failed or errored tool calls), wall-clock time, number of steps, and tokens. Cost was not selected.",
+      "dimensions": [
+        "scope"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-03"
+    },
+    {
+      "id": "answer-comparison-observational",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder chose to start with an observational report over already accumulated sessions; controlled same-task runs come later.",
+      "dimensions": [
+        "scope",
+        "constraints"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-03"
+    },
+    {
+      "id": "evidence-opencode-storage",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "On this machine OpenCode is version 2.4.3 (desktop). `opencode debug paths` reports data dir `~/.local/share/opencode`, with the live database at `~/.local/share/opencode/opencode.db` (plus `-wal`/`-shm`). The legacy `storage/session/*.json` layout is gone. Tables include `session_v2`, `session_message`, `session_part`.",
+      "dimensions": [
+        "constraints"
+      ],
+      "refs": [],
+      "source": "background investigation of OpenCode internals, 2026-12-03; local commands `opencode debug paths` and `sqlite3 ~/.local/share/opencode/opencode.db .tables`"
+    },
+    {
+      "id": "evidence-opencode-stats",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "OpenCode ships a built-in aggregator: the `opencode stats` CLI command and the HTTP endpoint `GET /api/experimental/session/stats` (params from, to, project, timezone). Its JSON payload includes sessions, subagents, prompts, steps, tokens (input/output/reasoning/cache), cost, per-model breakdown `models[]{model,steps,tokens,cost}`, and per-tool usage `tools.usage[]{name,calls,succeeded,failed,unfinished,durationP50}`.",
+      "dimensions": [
+        "constraints",
+        "scope"
+      ],
+      "refs": [],
+      "source": "background investigation of OpenCode internals, 2026-12-03; `opencode stats --json` and the OpenAPI spec at the local server"
+    },
+    {
+      "id": "evidence-opencode-schema",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "Per-message detail: assistant messages store `data.model.{id,providerID}`, `data.tokens.{input,output,reasoning,cache.read,cache.write}`, `data.cost`, and `data.time.{created,firstToken,completed}`. Tool calls are rows in `session_part` with `type='tool'`, `data.name`, `data.state.status`, `data.state.input`, and `data.time.{created,ran,completed}`. Shell work uses name `shell`; Code Mode uses name `execute` with real sub-tools nested in `data.state.metadata.toolCalls[]`.",
+      "dimensions": [
+        "scope",
+        "constraints"
+      ],
+      "refs": [],
+      "source": "background investigation of OpenCode internals, 2026-12-03; sample rows from `session_message` and `session_part` in `opencode.db`"
+    },
+    {
+      "id": "intent-outcome",
+      "kind": "question",
+      "status": "resolved",
+      "text": "What decision should the effort comparison support, and who is the audience that acts on it?",
+      "dimensions": [],
+      "refs": [
+        "answer-audience-team-report"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "The comparison feeds a report/benchmark for the team."
+    },
+    {
+      "id": "metrics-selection",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Which effort metrics should the comparison report, and should it reuse the built-in `opencode stats` aggregates or a custom measurement pass?",
+      "dimensions": [],
+      "refs": [
+        "answer-metrics-selected",
+        "evidence-opencode-stats",
+        "evidence-opencode-schema"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Report tool activity (calls by name, including file reads and edits), reliability (failed/errored calls), wall-clock time, number of steps, and tokens. Cost is out of scope for now. Reuse the built-in stats aggregates where they cover a metric and compute the rest from session parts."
+    },
+    {
+      "id": "comparison-validity",
+      "kind": "question",
+      "status": "resolved",
+      "text": "How should models be compared fairly: controlled runs of the same task/prompt across models, or observational aggregation of existing sessions?",
+      "dimensions": [],
+      "refs": [
+        "answer-comparison-observational"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Start observational over existing sessions; add controlled same-task runs later. The report must show which comparison basis produced each number."
+    },
+    {
+      "id": "classification-primary-type",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Which catalog product type governs this work: general (default) or agent-skill? The stakeholder is deciding between them.",
+      "dimensions": [],
+      "refs": [
+        "answer-classification-question",
+        "answer-classification-general-confirmed"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Confirmed as general; agent-skill remains a possible secondary type if the deliverable becomes an OpenCode skill."
+    },
+    {
+      "id": "display-surface",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Where should the comparison be displayed: inside OpenCode, a standalone report/CLI, or a small dashboard?",
+      "dimensions": [],
+      "refs": [
+        "answer-display-undecided",
+        "answer-display-surface"
+      ],
+      "blocking": false,
+      "depends_on": [],
+      "resolution": "Hybrid: a CLI-generated report first; a TUI /effort command later over the same core."
+    },
+    {
+      "id": "tag-repeatable-quality",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Does the comparison need repeatable evaluation against defined outcomes (the repeatable-quality tag), so a benchmark can be re-run and compared over time?",
+      "dimensions": [],
+      "refs": [
+        "answer-tags-confirmation"
+      ],
+      "blocking": false,
+      "depends_on": [],
+      "resolution": "Applied: the benchmark is designed to be re-run and compared over time."
+    },
+    {
+      "id": "tag-sensitive-data",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Does the product handle sensitive information (the sensitive-data tag), given that session logs contain prompts, code, and possibly secrets?",
+      "dimensions": [],
+      "refs": [
+        "answer-tags-confirmation"
+      ],
+      "blocking": false,
+      "depends_on": [],
+      "resolution": "Not applicable: the stakeholder declared sensitive-data absent."
+    },
+    {
+      "id": "decision-classification-general",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "Classify the product as general (the default checklist) and add agent-skill as a secondary only if the deliverable becomes a real OpenCode skill.",
+      "dimensions": [
+        "purpose"
+      ],
+      "refs": [
+        "answer-classification-general-confirmed",
+        "evidence-opencode-stats"
+      ]
+    },
+    {
+      "id": "answer-tags-confirmation",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder confirmed that repeatable-quality applies (the benchmark is re-run and compared over time), that sensitive-data does not apply, and that all other catalog tags are absent.",
+      "dimensions": [],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-03"
+    },
+    {
+      "id": "decision-comparison-purpose",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The comparison exists to give the team a benchmark of how much effort each model spends solving tasks in OpenCode.",
+      "dimensions": [
+        "purpose"
+      ],
+      "refs": [
+        "answer-audience-team-report"
+      ]
+    },
+    {
+      "id": "decision-scope-metrics",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "Scope is an observational report over already accumulated OpenCode sessions. It compares models on tool activity (calls by name, including file reads and edits), reliability (failed/errored calls), wall-clock time, number of steps, and tokens. Cost is out of scope for now, and subagent sessions are included in a task's totals. Controlled same-task runs are a later phase and every number is labelled with its comparison basis.",
+      "dimensions": [
+        "scope"
+      ],
+      "refs": [
+        "answer-metrics-selected",
+        "answer-comparison-observational",
+        "evidence-opencode-schema"
+      ]
+    },
+    {
+      "id": "decision-data-source",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The report reads effort signals only from the local OpenCode SQLite database (opencode.db) and the built-in stats payload, treating the live database as read-only.",
+      "dimensions": [
+        "constraints"
+      ],
+      "refs": [
+        "evidence-opencode-storage",
+        "evidence-opencode-stats"
+      ]
+    },
+    {
+      "id": "stakeholder-audience",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Who consumes the benchmark report, and who accepts it as good enough?",
+      "dimensions": [
+        "stakeholders",
+        "acceptance-owner"
+      ],
+      "refs": [
+        "answer-acceptance-owner"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "The owner consumes the benchmark and accepts it."
+    },
+    {
+      "id": "success-outcome",
+      "kind": "question",
+      "status": "resolved",
+      "text": "What observable result would show the comparison report is working?",
+      "dimensions": [
+        "success"
+      ],
+      "refs": [
+        "answer-success-outcome"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Success is that the report helps choose a model for a task."
+    },
+    {
+      "id": "evaluation-cases",
+      "kind": "question",
+      "status": "resolved",
+      "text": "Which representative cases should demonstrate success, failure, and recovery of the report?",
+      "dimensions": [
+        "evaluation-cases"
+      ],
+      "refs": [
+        "answer-evaluation-cases"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "The representative case is existing sessions of one project."
+    },
+    {
+      "id": "answer-acceptance-owner",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder confirmed that the owner consumes the benchmark and accepts it as good enough.",
+      "dimensions": [
+        "stakeholders",
+        "acceptance-owner"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 4, 2026-12-03"
+    },
+    {
+      "id": "answer-success-outcome",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder said the observable success is that the report helps choose which model to use for a task.",
+      "dimensions": [
+        "success"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 4, 2026-12-03"
+    },
+    {
+      "id": "answer-evaluation-cases",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder chose the representative case: existing sessions of one project.",
+      "dimensions": [
+        "evaluation-cases"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 4, 2026-12-03"
+    },
+    {
+      "id": "decision-stakeholder-audience",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The owner consumes the benchmark and acts on it.",
+      "dimensions": [
+        "stakeholders"
+      ],
+      "refs": [
+        "answer-acceptance-owner"
+      ]
+    },
+    {
+      "id": "decision-acceptance-owner",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The owner accepts the report as good enough.",
+      "dimensions": [
+        "acceptance-owner"
+      ],
+      "refs": [
+        "answer-acceptance-owner"
+      ]
+    },
+    {
+      "id": "decision-success-outcome",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The report succeeds when the owner can use it to choose which model to run for a task.",
+      "dimensions": [
+        "success"
+      ],
+      "refs": [
+        "answer-success-outcome"
+      ]
+    },
+    {
+      "id": "decision-evaluation-cases",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The representative case is existing sessions of one project.",
+      "dimensions": [
+        "evaluation-cases"
+      ],
+      "refs": [
+        "answer-evaluation-cases"
+      ]
+    },
+    {
+      "id": "answer-display-surface",
+      "kind": "evidence",
+      "status": "recorded",
+      "text": "The stakeholder chose a hybrid surface: first a CLI that generates a shareable report, then a TUI /effort command over the same measurement core.",
+      "dimensions": [
+        "scope"
+      ],
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 5, 2026-12-03"
+    },
+    {
+      "id": "decision-display-surface",
+      "kind": "decision",
+      "status": "confirmed",
+      "text": "The first version is a CLI that reads the local OpenCode SQLite database and stats payload and writes a shareable Markdown/HTML report. A TUI /effort command is a later, thin layer over the same measurement core.",
+      "dimensions": [
+        "scope"
+      ],
+      "refs": [
+        "answer-display-surface"
+      ]
+    }
+  ],
+  "frontier": [],
+  "discovery": {
+    "claims": [
+      {
+        "id": "claim-intent",
+        "section": "intent",
+        "text": "The team needs a benchmark of how much effort each model expends on comparable work in OpenCode, so model choices can be made on evidence.",
+        "material": true,
+        "finding_ids": [
+          "finding-stats-command",
+          "finding-model-attribution"
+        ]
+      }
+    ],
+    "findings": [
+      {
+        "id": "finding-session-store",
+        "text": "All OpenCode session data on this machine lives in one SQLite database, so a comparison tool can read sessions, messages, and tool parts with SQL or the HTTP API instead of parsing scattered JSON files.",
+        "evidence_ids": [
+          "evidence-opencode-storage"
+        ],
+        "assessment": "supported",
+        "rationale": "Directory listing and table schema confirm the single-DB layout; the legacy JSON storage path is empty."
+      },
+      {
+        "id": "finding-model-attribution",
+        "text": "Each assistant message records the model and provider, so effort can be attributed to a model even within one session that switched models.",
+        "evidence_ids": [
+          "evidence-opencode-schema"
+        ],
+        "assessment": "supported",
+        "rationale": "Assistant `session_message.data` contains `model.id` and `model.providerID`; `model-switched` rows mark changes."
+      },
+      {
+        "id": "finding-tool-parts",
+        "text": "Every tool invocation is recorded with its name, input, status, and timing, so counts by tool and reads-per-run are directly measurable.",
+        "evidence_ids": [
+          "evidence-opencode-schema"
+        ],
+        "assessment": "supported",
+        "rationale": "`session_part` rows with `type='tool'` expose `data.name`, `data.state.*`, and `data.time.*`; a measured distribution was observed."
+      },
+      {
+        "id": "finding-tokens-cost",
+        "text": "Token usage and cost are recorded per message and aggregated per session, giving an effort axis independent of tool counts.",
+        "evidence_ids": [
+          "evidence-opencode-schema",
+          "evidence-opencode-stats"
+        ],
+        "assessment": "supported",
+        "rationale": "Per-message `data.tokens`/`data.cost` and per-session `session_v2.tokens_*`/`cost` are present."
+      },
+      {
+        "id": "finding-tool-naming",
+        "text": "Naive tool counting undercounts real work: shell calls appear as `shell`, and Code Mode calls appear as `execute` with the real sub-tools nested in metadata.",
+        "evidence_ids": [
+          "evidence-opencode-schema"
+        ],
+        "assessment": "supported",
+        "rationale": "Tool-name distribution shows `shell` and `execute`; `execute` metadata carries `toolCalls[]` with the underlying tool names."
+      },
+      {
+        "id": "finding-stats-command",
+        "text": "A built-in aggregator already reports sessions, subagents, prompts, steps, tokens, cost, per-model breakdowns, and per-tool usage with p50 durations.",
+        "evidence_ids": [
+          "evidence-opencode-stats"
+        ],
+        "assessment": "supported",
+        "rationale": "`opencode stats` and the stats endpoint return this payload; per-model `steps` values were observed."
+      },
+      {
+        "id": "finding-subagent-linkage",
+        "text": "Subagent runs are separate sessions linked to their parent, so total effort for a task must include child sessions to avoid undercounting.",
+        "evidence_ids": [
+          "evidence-opencode-schema"
+        ],
+        "assessment": "supported",
+        "rationale": "`session_v2.parent_id` links children; the `subagent` tool part records the child `sessionID`."
+      },
+      {
+        "id": "finding-project-grouping",
+        "text": "Sessions are grouped by project and working directory, which allows pairing runs of the same task across models.",
+        "evidence_ids": [
+          "evidence-opencode-storage",
+          "evidence-opencode-schema"
+        ],
+        "assessment": "supported",
+        "rationale": "`session_v2.project_id` and `session_v2.directory` group sessions; the current project maps to this working directory."
+      },
+      {
+        "id": "finding-benchmark-need",
+        "text": "The effort comparison is intended as a team benchmark report.",
+        "evidence_ids": [
+          "answer-audience-team-report"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder named a team benchmark as the purpose."
+      },
+      {
+        "id": "finding-scope-observational",
+        "text": "The first version is an observational report over existing sessions that measures tool activity, reliability, time, steps, and tokens, excluding cost.",
+        "evidence_ids": [
+          "answer-metrics-selected",
+          "answer-comparison-observational"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder selected these metrics and the observational basis."
+      },
+      {
+        "id": "finding-data-source",
+        "text": "The chosen effort signals are available from the local OpenCode database and its built-in stats payload.",
+        "evidence_ids": [
+          "evidence-opencode-storage",
+          "evidence-opencode-stats"
+        ],
+        "assessment": "supported",
+        "rationale": "Storage and stats payload were inspected directly."
+      },
+      {
+        "id": "finding-audience-owner",
+        "text": "The owner is both the consumer and the acceptance authority for the benchmark.",
+        "evidence_ids": [
+          "answer-audience-team-report",
+          "answer-acceptance-owner"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder confirmed the owner consumes and accepts the report."
+      },
+      {
+        "id": "finding-success-decision-support",
+        "text": "The report succeeds when it helps choose which model to use for a task.",
+        "evidence_ids": [
+          "answer-success-outcome"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder named model choice as the observable success."
+      },
+      {
+        "id": "finding-evaluation-case-sessions",
+        "text": "The representative case is existing sessions of one project.",
+        "evidence_ids": [
+          "answer-evaluation-cases"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose this case."
+      },
+      {
+        "id": "finding-display-hybrid",
+        "text": "The first surface is a CLI-generated shareable report; a TUI /effort command follows as a thin layer over the same measurement core.",
+        "evidence_ids": [
+          "answer-display-surface"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose the hybrid surface."
+      }
+    ],
+    "decision_links": [
+      {
+        "id": "decision-classification-general",
+        "finding_ids": [
+          "finding-stats-command"
+        ]
+      },
+      {
+        "id": "decision-comparison-purpose",
+        "finding_ids": [
+          "finding-stats-command",
+          "finding-benchmark-need"
+        ]
+      },
+      {
+        "id": "decision-scope-metrics",
+        "finding_ids": [
+          "finding-tool-parts",
+          "finding-tokens-cost",
+          "finding-tool-naming",
+          "finding-subagent-linkage",
+          "finding-scope-observational"
+        ]
+      },
+      {
+        "id": "decision-data-source",
+        "finding_ids": [
+          "finding-session-store",
+          "finding-stats-command",
+          "finding-data-source"
+        ]
+      },
+      {
+        "id": "decision-stakeholder-audience",
+        "finding_ids": [
+          "finding-audience-owner"
+        ]
+      },
+      {
+        "id": "decision-acceptance-owner",
+        "finding_ids": [
+          "finding-audience-owner"
+        ]
+      },
+      {
+        "id": "decision-success-outcome",
+        "finding_ids": [
+          "finding-success-decision-support"
+        ]
+      },
+      {
+        "id": "decision-evaluation-cases",
+        "finding_ids": [
+          "finding-evaluation-case-sessions"
+        ]
+      },
+      {
+        "id": "decision-display-surface",
+        "finding_ids": [
+          "finding-display-hybrid"
+        ]
+      }
+    ],
+    "requirements": [
+      {
+        "id": "req-per-model-effort",
+        "text": "For each model, the report shows the selected effort metrics over the chosen scope.",
+        "status": "active",
+        "decision_ids": [
+          "decision-scope-metrics"
+        ],
+        "justification": "The scope decision fixes the metrics to report per model.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-metrics-per-model",
+            "outcome": "Each model row lists counts by tool name (read, edit, grep, glob, shell, other), the failed/errored call ratio, wall-clock time, number of steps, and tokens.",
+            "conditions": "Over the sessions of one project.",
+            "method": "Read the generated report."
+          }
+        ]
+      },
+      {
+        "id": "req-comparison-basis",
+        "text": "Every reported number states which comparison basis produced it.",
+        "status": "active",
+        "decision_ids": [
+          "decision-scope-metrics"
+        ],
+        "justification": "The scope decision requires observational and controlled numbers to be distinguishable.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-basis-labelled",
+            "outcome": "The report labels each aggregate as observational or controlled.",
+            "method": "Inspect the report headings and columns."
+          }
+        ]
+      },
+      {
+        "id": "req-count-subagents-and-execute",
+        "text": "Task totals include subagent child sessions and decompose Code Mode execute calls into their nested tools.",
+        "status": "active",
+        "decision_ids": [
+          "decision-scope-metrics"
+        ],
+        "justification": "Findings show naive counting undercounts work through subagents and the execute wrapper.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-subagent-totals",
+            "outcome": "A session that spawned a subagent shows the child's tool calls in the parent totals.",
+            "conditions": "A session with a subagent call.",
+            "method": "Compare the report total with the raw session parts."
+          },
+          {
+            "id": "ac-execute-nesting",
+            "outcome": "execute calls are counted under their nested tool names, not as a single execute call.",
+            "method": "Inspect the tool breakdown for an execute-heavy session."
+          }
+        ]
+      },
+      {
+        "id": "req-read-only-source",
+        "text": "The report reads from the local OpenCode database and stats payload without modifying them.",
+        "status": "active",
+        "decision_ids": [
+          "decision-data-source"
+        ],
+        "justification": "The decision fixes the data source and a read-only stance.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-read-only",
+            "outcome": "Running the report leaves opencode.db unchanged and works while the service holds the database.",
+            "method": "Check the database file after a report run."
+          }
+        ]
+      },
+      {
+        "id": "req-support-model-choice",
+        "text": "The report presents effort comparisons so the owner can choose a model for a task.",
+        "status": "active",
+        "decision_ids": [
+          "decision-success-outcome"
+        ],
+        "justification": "The success decision defines model choice as the observable outcome.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-model-choice",
+            "outcome": "From the report the owner can name which model to run for the representative case and why.",
+            "method": "Owner walkthrough of the report."
+          }
+        ]
+      },
+      {
+        "id": "req-report-surface",
+        "text": "The first version produces a shareable report artifact for the team from the local data.",
+        "status": "active",
+        "decision_ids": [
+          "decision-display-surface"
+        ],
+        "justification": "The display decision fixes a CLI-generated report as the first surface.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-report-artifact",
+            "outcome": "Running the CLI on the chosen project writes a report file that lists the per-model effort metrics.",
+            "conditions": "Observational scope over one project.",
+            "method": "Run the CLI and open the generated report."
+          }
+        ]
+      }
+    ],
+    "impacts": [],
+    "attestations": [
+      {
+        "id": "review-baseline-stakeholder",
+        "criterion_id": "baseline-review",
+        "subject": "63d344656e1513179cf812f05816c45aa72a9680bd10aa94d713a3e148d0e015",
+        "outcome": "passed",
+        "actor": "andrey.berezin",
+        "role": "stakeholder",
+        "source": "stakeholder approval in the OpenCode question dialog, round 6, 2026-12-03",
+        "rationale": "The stakeholder reviewed the discovery baseline and confirmed it reflects the intended benchmark."
+      },
+      {
+        "id": "review-evaluation-plan-acceptance",
+        "criterion_id": "evaluation-plan-review",
+        "subject": "63d344656e1513179cf812f05816c45aa72a9680bd10aa94d713a3e148d0e015",
+        "outcome": "passed",
+        "actor": "andrey.berezin",
+        "role": "acceptance-owner",
+        "source": "stakeholder approval in the OpenCode question dialog, round 6, 2026-12-03",
+        "rationale": "The acceptance owner approved the proposed representative case: existing sessions of one project."
+      }
+    ],
+    "conditions": []
+  }
+}
