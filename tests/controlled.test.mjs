@@ -1,9 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
-import { runCli } from './helpers/run-cli.mjs';
+import { runCli, CLI } from './helpers/run-cli.mjs';
 import { writeFixture } from './helpers/fixture.mjs';
 import { initRepo, fakeOpencode, writeTask, tempDir } from './helpers/controlled-env.mjs';
 
@@ -140,4 +140,121 @@ test('US3: --keep-workspaces сохраняет рабочие простран�
   const wtRoot = path.join(s.controlsDir, 'worktrees', 'demo-task');
   assert.ok(fs.existsSync(wtRoot));
   assert.equal(fs.readdirSync(wtRoot).length, 1);
+});
+
+// ---------------------------------------------------------------------------
+// Фича 007: параллельные прогоны (--concurrency) и отмена SIGINT
+// ---------------------------------------------------------------------------
+
+function sortedRuns(m) {
+  return [...m.runs].sort((a, b) => a.startedAt - b.startedAt);
+}
+
+test('007/US1: --concurrency 2 — интервалы прогонов пересекаются, харнесс быстрее', (t) => {
+  const s = setup(t);
+  process.env.EFFORT_METER_FAKE_DELAY_MS = '1000';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_DELAY_MS; });
+
+  const t0 = Date.now();
+  const r = runHarness(s, ['--models', 'prov/a,prov/b,prov/c', '--concurrency', '2', '--stdout']);
+  const wall = Date.now() - t0;
+  assert.equal(r.code, 0, r.stderr);
+
+  const m = manifest(s);
+  assert.equal(m.runs.length, 3);
+  assert.ok(m.runs.every((run) => run.status === 'ok'), 'все прогоны успешны');
+
+  // 3 прогона × 1 с при K=2 — две волны (~2.2 с), а не последовательные ~3.3 с.
+  assert.ok(wall < 3200, `стена-время ${wall} мс — прогоны выглядят последовательными`);
+
+  // Второй прогон стартовал раньше завершения первого.
+  const runs = sortedRuns(m);
+  assert.ok(runs[1].startedAt < runs[0].finishedAt, 'интервалы прогонов не пересекаются');
+});
+
+test('007/US1: дефолт — все модели стартуют одновременно; --concurrency 1 — последовательно', (t) => {
+  const s = setup(t);
+  process.env.EFFORT_METER_FAKE_DELAY_MS = '400';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_DELAY_MS; });
+
+  // Дефолт: параллельность = числу моделей, интервалы пересекаются.
+  assert.equal(runHarness(s, ['--models', 'prov/a,prov/b']).code, 0);
+  const defaultRuns = sortedRuns(manifest(s));
+  assert.ok(defaultRuns[1].startedAt < defaultRuns[0].finishedAt, 'дефолт: прогоны не параллельны');
+
+  // --concurrency 1: каждый стартует после завершения предыдущего (поведение 1.1).
+  const s2 = setup(t);
+  assert.equal(runHarness(s2, ['--models', 'prov/a,prov/b', '--concurrency', '1']).code, 0);
+  const seqRuns = sortedRuns(manifest(s2));
+  assert.ok(seqRuns[1].startedAt >= seqRuns[0].finishedAt, '--concurrency 1: прогоны не последовательны');
+});
+
+test('007/US1: concurrency из frontmatter; флаг важнее frontmatter', (t) => {
+  process.env.EFFORT_METER_FAKE_DELAY_MS = '600';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_DELAY_MS; });
+
+  // Frontmatter concurrency: 2 — прогоны пересекаются без флага.
+  const s1 = setup(t, { concurrency: 2 });
+  assert.equal(runHarness(s1, ['--models', 'prov/a,prov/b,prov/c']).code, 0);
+  const runs1 = sortedRuns(manifest(s1));
+  assert.ok(runs1[1].startedAt < runs1[0].finishedAt, 'frontmatter concurrency не сработал');
+
+  // Флаг важнее frontmatter: frontmatter говорит 1, флаг — 2.
+  const s2 = setup(t, { concurrency: 1 });
+  assert.equal(runHarness(s2, ['--models', 'prov/a,prov/b,prov/c', '--concurrency', '2']).code, 0);
+  const runs2 = sortedRuns(manifest(s2));
+  assert.ok(runs2[1].startedAt < runs2[0].finishedAt, 'флаг не переопределил frontmatter');
+});
+
+test('007/US1: --concurrency больше числа моделей — все прогоны исполняются', (t) => {
+  const s = setup(t);
+  const r = runHarness(s, ['--models', 'prov/a,prov/b', '--concurrency', '5']);
+  assert.equal(r.code, 0, r.stderr);
+  assert.equal(manifest(s).runs.length, 2);
+});
+
+test('007/US2: SIGINT отменяет прогон — код 130, cancelled, новые прогоны не стартуют', async (t) => {
+  const s = setup(t);
+  process.env.EFFORT_METER_FAKE_DELAY_MS = '4000';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_DELAY_MS; });
+
+  const child = spawn(process.execPath, [
+    CLI, 'run', '--task', s.task, '--db', s.fx.dbPath, '--repo', s.repo,
+    '--opencode', s.opencode, '--controls-dir', s.controlsDir,
+    '--models', 'prov/a,prov/b', '--concurrency', '1',
+  ], { stdio: ['ignore', 'pipe', 'pipe'] });
+
+  // Ждём старта первого прогона: появление worktree означает, что дочерний
+  // процесс уже зарегистрирован и будет убит по отмене.
+  const wtRoot = path.join(s.controlsDir, 'worktrees', 'demo-task');
+  const deadline = Date.now() + 10000;
+  while (!fs.existsSync(wtRoot) || fs.readdirSync(wtRoot).length === 0) {
+    if (Date.now() > deadline) throw new Error('первый прогон не стартовал');
+    await new Promise((r) => setTimeout(r, 50));
+  }
+
+  let stderr = '';
+  child.stderr.on('data', (c) => { stderr += c; });
+  const killer = setTimeout(() => { try { child.kill('SIGKILL'); } catch { /* мёртв */ } }, 20000);
+  child.kill('SIGINT');
+  const code = await new Promise((resolve) => child.on('close', resolve));
+  clearTimeout(killer);
+
+  assert.equal(code, 130, `код ${code}; stderr: ${stderr}`);
+  const m = manifest(s);
+  assert.equal(m.runs.length, 1, 'второй прогон не должен был стартовать');
+  assert.equal(m.runs[0].model, 'prov/a');
+  assert.equal(m.runs[0].status, 'cancelled');
+});
+
+test('007/US3: провал всех параллельных прогонов — код 0, все записи в манифесте', (t) => {
+  const s = setup(t);
+  process.env.EFFORT_METER_FAKE_EXIT = '3';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_EXIT; });
+
+  const r = runHarness(s, ['--models', 'prov/a,prov/b,prov/c', '--concurrency', '2', '--stdout']);
+  assert.equal(r.code, 0, r.stderr);
+  const m = manifest(s);
+  assert.equal(m.runs.length, 3);
+  assert.ok(m.runs.every((run) => run.status === 'failed' && run.exitCode === 3));
 });

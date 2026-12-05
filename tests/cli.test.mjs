@@ -173,6 +173,30 @@ test('003: --help описывает контролируемые прогоны
   assert.match(r.stdout, /контролируемая/);
 });
 
+test('007/US3: --concurrency разбирается как целое', () => {
+  assert.equal(parseArgs(['run', '--concurrency', '3']).concurrency, 3);
+});
+
+test('007/US3: некорректный --concurrency даёт код 2', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+  for (const bad of ['0', '-1', 'abc', '1.5', '']) {
+    const r = runCli([
+      'run', '--task', 'демо', '--db', fx.dbPath, '--concurrency', bad,
+      '--out', path.join(dir, 'x.md'),
+    ]);
+    assert.equal(r.code, 2, `--concurrency ${JSON.stringify(bad)} — stderr: ${r.stderr}`);
+    assert.match(r.stderr, /ошибка:/);
+  }
+});
+
+test('007/US3: --help описывает --concurrency и его дефолт', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /--concurrency <n>/);
+  assert.match(r.stdout, /по числу моделей/);
+});
+
 test('004/US1: дефолт K равен 42, --effort-k переопределяет', () => {
   assert.equal(parseArgs([]).effortK, 42);
   assert.equal(parseArgs(['--effort-k', '100']).effortK, 100);

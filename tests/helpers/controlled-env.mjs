@@ -47,11 +47,12 @@ export function fakeOpencode(t) {
 }
 
 // Файл задачи с frontmatter.
-export function writeTask(t, { name = 'demo-task', body = 'Сделай маленькое дело и добавь тест.', ref = 'HEAD', models = null } = {}) {
+export function writeTask(t, { name = 'demo-task', body = 'Сделай маленькое дело и добавь тест.', ref = 'HEAD', models = null, concurrency = null } = {}) {
   const dir = tempDir(t, 'effort-task-');
   const file = path.join(dir, `${name}.md`);
   const fm = [`name: ${name}`, `ref: ${ref}`];
   if (models) fm.push(`models: ${models}`);
+  if (concurrency != null) fm.push(`concurrency: ${concurrency}`);
   fs.writeFileSync(file, `---\n${fm.join('\n')}\n---\n${body}\n`);
   return file;
 }
