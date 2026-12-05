@@ -142,3 +142,32 @@ test('US2: живой источник не меняется после запу
   assert.equal(runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--out', path.join(dir, 'r.md')]).code, 0);
   assert.equal(fx.digest(), before);
 });
+
+test('003: новые режимы и опции валидируются (код 2)', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+
+  const bad = [
+    ['--basis', 'broken'],
+    ['--basis', 'controlled'],                        // нет --task
+    ['--basis', 'controlled', '--task', 'нет-манифеста', '--db', fx.dbPath],
+    ['run'],                                          // нет --task
+    ['run', '--task', '/nope.md', '--models', 'a/b', '--db', fx.dbPath],
+    ['--timeout', '0'],
+    ['--timeout', 'abc'],
+  ];
+  for (const args of bad) {
+    const r = runCli([...args, '--out', path.join(dir, 'x.md')]);
+    assert.equal(r.code, 2, `аргументы: ${args.join(' ')} — stderr: ${r.stderr}`);
+    assert.match(r.stderr, /ошибка:/);
+  }
+});
+
+test('003: --help описывает контролируемые прогоны и режим run', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /--basis <b>/);
+  assert.match(r.stdout, /run/);
+  assert.match(r.stdout, /--opencode <path>/);
+  assert.match(r.stdout, /контролируемая/);
+});

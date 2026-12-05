@@ -1,0 +1,42 @@
+{
+  "$schema": "http://json-schema.org/draft-07/schema#",
+  "$id": "https://github.com/berancad/effort-meter/specs/003-controlled-runs/contracts/manifest.schema.json",
+  "title": "Effort Meter controlled-runs manifest",
+  "type": "object",
+  "required": ["version", "task", "runs"],
+  "additionalProperties": false,
+  "properties": {
+    "version": { "const": 1 },
+    "task": {
+      "type": "object",
+      "required": ["name", "file", "sha256", "ref", "repo"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string", "minLength": 1 },
+        "file": { "type": "string" },
+        "sha256": { "type": "string" },
+        "ref": { "type": "string" },
+        "repo": { "type": "string" }
+      }
+    },
+    "runs": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["id", "model", "status", "sessionIds", "exitCode", "workspace", "startedAt", "finishedAt", "error"],
+        "additionalProperties": false,
+        "properties": {
+          "id": { "type": "string", "minLength": 1 },
+          "model": { "type": "string", "minLength": 1 },
+          "status": { "enum": ["ok", "failed", "incomplete", "cancelled"] },
+          "sessionIds": { "type": "array", "items": { "type": "string" } },
+          "exitCode": { "type": ["integer", "null"] },
+          "workspace": { "type": "string" },
+          "startedAt": { "type": "integer" },
+          "finishedAt": { "type": "integer" },
+          "error": { "type": ["string", "null"] }
+        }
+      }
+    }
+  }
+}

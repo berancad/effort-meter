@@ -13,6 +13,7 @@
 
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -24,9 +25,16 @@ import { pathToFileURL } from 'node:url';
 
 const HELP = `Effort Meter (effort-meter) — отчёт об усилиях моделей по локальным сессиям OpenCode
 
-Использование: effort-meter.mjs [опции]
+Использование: effort-meter.mjs [run] [опции]
 
-Опции:
+Режимы:
+  (без run)          Построить отчёт по базе (наблюдательный или контролируемый)
+  run                Прогнать одну задачу по моделям в одинаковых условиях
+
+Опции отчёта:
+  --basis <b>        observational | controlled (по умолчанию: observational)
+  --task <file|name> Задача: файл .md или имя манифеста (для --basis controlled)
+  --controls-dir <d> Каталог манифестов и рабочих пространств (по умолчанию: reports/controlled)
   --project <dir>    Корень проекта (по умолчанию: текущий каталог); алиас -p
   --db <file>        Путь к opencode.db (по умолчанию: ~/.local/share/opencode/opencode.db)
   --since <when>     Только сессии не раньше времени (ISO-дата или epoch ms)
@@ -37,11 +45,24 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
   --span-cap <мин>   Ходы дольше этого считать простоем, число ≥ 0 (по умолчанию: 10)
   --effort-k <n>     Опорная точка кривой усилий a/(a+k), число > 0 (по умолчанию: 40)
   --stdout           Печатать отчёт в stdout вместе с записью в файл
+
+Опции режима run:
+  --task <file>      Файл задачи (markdown + frontmatter); обязателен
+  --models <list>    Модели через запятую (provider/model); алиас -m
+  --model <m>        Одна модель (можно повторять)
+  --ref <gitref>     Ref старта (по умолчанию: frontmatter ref или HEAD)
+  --repo <dir>       Репозиторий для worktree (по умолчанию: --project или cwd)
+  --opencode <path>  Исполняемый файл OpenCode (иначе env EFFORT_METER_OPENCODE, PATH)
+  --timeout <сек>    Таймаут одного прогона (по умолчанию: 900)
+  --keep-workspaces  Не удалять рабочие пространства прогонов
+
   -h, --help         Показать эту справку (источник не читается)
 
 Коды возврата: 0 — успех, 2 — ошибка ввода (неизвестная опция, битое значение,
-недоступный источник). Диагностика идёт в stderr.
-Основа: наблюдательная (уже накопленные сессии), без контролируемых прогонов.
+недоступный источник/ref/OpenCode), 130 — прогон прерван по SIGINT (манифест сохранён).
+Диагностика идёт в stderr.
+Основы сравнения: наблюдательная (уже накопленные сессии) и контролируемая
+(одна задача, прогнанная по моделям из чистого worktree на одном ref).
 Источник: локальная opencode.db и её таблицы сессий/частей, только чтение.
 `;
 
@@ -63,6 +84,7 @@ function parseArgs(argv) {
   };
 
   const opts = {
+    mode: 'report',
     project: process.cwd(),
     db: path.join(os.homedir(), '.local', 'share', 'opencode', 'opencode.db'),
     since: null,
@@ -74,6 +96,16 @@ function parseArgs(argv) {
     effortK: 40,
     stdout: false,
     help: false,
+    // Контролируемые прогоны
+    basis: 'observational',
+    task: null,
+    controlsDir: null,
+    repo: null,
+    ref: null,
+    opencode: null,
+    timeout: null,
+    keepWorkspaces: false,
+    models: [],
   };
   for (let i = 0; i < argv.length; i++) {
     const a = argv[i];
@@ -82,6 +114,7 @@ function parseArgs(argv) {
       if (v === undefined) throw new Error(`Не задано значение для ${a}`);
       return v;
     };
+    if (a === 'run' || a === 'report') { opts.mode = a; continue; }
     switch (a) {
       case '--project': case '-p': opts.project = next(); break;
       case '--db': opts.db = next(); break;
@@ -92,15 +125,29 @@ function parseArgs(argv) {
       case '--top': opts.top = next(); break;
       case '--span-cap': opts.spanCap = next(); break;
       case '--effort-k': opts.effortK = next(); break;
+      case '--basis': opts.basis = next(); break;
+      case '--task': opts.task = next(); break;
+      case '--controls-dir': opts.controlsDir = next(); break;
+      case '--repo': opts.repo = next(); break;
+      case '--ref': opts.ref = next(); break;
+      case '--opencode': opts.opencode = next(); break;
+      case '--timeout': opts.timeout = next(); break;
+      case '--keep-workspaces': opts.keepWorkspaces = true; break;
+      case '--models': case '-m':
+        opts.models.push(...next().split(',').map((s) => s.trim()).filter(Boolean));
+        break;
+      case '--model': opts.models.push(next()); break;
       case '--stdout': opts.stdout = true; break;
       case '-h': case '--help': opts.help = true; break;
       default: throw new Error(`Неизвестная опция: ${a}`);
     }
   }
   if (!['md', 'html', 'json'].includes(opts.format)) throw new Error(`Неподдерживаемый формат: ${opts.format}`);
+  if (!['observational', 'controlled'].includes(opts.basis)) throw new Error(`Неизвестный базис: ${opts.basis} (ожидается observational|controlled)`);
   opts.top = intOption('--top', opts.top, 1);
   opts.spanCap = numOption('--span-cap', opts.spanCap, { min: 0 });
   opts.effortK = numOption('--effort-k', opts.effortK, { gt: 0 });
+  if (opts.timeout != null) opts.timeout = intOption('--timeout', opts.timeout, 1);
   return opts;
 }
 
@@ -271,7 +318,11 @@ function resolveProject(db, dir) {
 function aggregate(db, project, opts) {
   const spanCapMs = Math.max(0, (opts.spanCap ?? 10)) * 60 * 1000;
   let where, params;
-  if (project.ids && project.ids.length) {
+  if (project.sessionIds && project.sessionIds.length) {
+    // Контролируемый базис: явный набор сессий прогонов.
+    where = [`s.id IN (${project.sessionIds.map(() => '?').join(',')})`];
+    params = [...project.sessionIds];
+  } else if (project.ids && project.ids.length) {
     where = [`s.project_id IN (${project.ids.map(() => '?').join(',')})`];
     params = [...project.ids];
   } else {
@@ -332,9 +383,13 @@ function aggregate(db, project, opts) {
         steps: 0,
         toolCalls: 0,
         failed: 0,
+        unfinished: 0,
         generationMs: 0,
-        tokens: { input: 0, output: 0, reasoning: 0 },
+        idleSkipped: 0,
+        tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
         modelSteps: new Map(),
+        buckets: Object.fromEntries(BUCKETS.map((b) => [b, 0])),
+        names: new Map(),
       });
     }
     return sessionStats.get(id);
@@ -392,9 +447,12 @@ function aggregate(db, project, opts) {
     const sEntry = sessionEntry(m.session_id);
     sEntry.steps += 1;
     sEntry.generationMs += activeMs;
+    if (created && completed && completed >= created && completed - created > spanCapMs) sEntry.idleSkipped += 1;
     sEntry.tokens.input += num(tk.input);
     sEntry.tokens.output += num(tk.output);
     sEntry.tokens.reasoning += num(tk.reasoning);
+    sEntry.tokens.cacheRead += num(cache.read);
+    sEntry.tokens.cacheWrite += num(cache.write);
     sEntry.modelSteps.set(key, (sEntry.modelSteps.get(key) || 0) + 1);
 
     // Старая схема (<=2.3): вызовы инструментов внутри content ответа.
@@ -430,9 +488,12 @@ function aggregate(db, project, opts) {
     entry.tools.total += 1;
     sEntry.toolCalls += 1;
     if (status === 'error') { entry.tools.failed += 1; sEntry.failed += 1; }
-    else if (status && status !== 'completed') entry.tools.unfinished += 1;
-    entry.tools.buckets[bucketOf(name)] += 1;
+    else if (status && status !== 'completed') { entry.tools.unfinished += 1; sEntry.unfinished += 1; }
+    const b = bucketOf(name);
+    entry.tools.buckets[b] += 1;
+    sEntry.buckets[b] += 1;
     entry.tools.names.set(name, (entry.tools.names.get(name) || 0) + 1);
+    sEntry.names.set(name, (sEntry.names.get(name) || 0) + 1);
   }
 
   function recordToolEntry(entry, sEntry, tool) {
@@ -550,7 +611,7 @@ function aggregate(db, project, opts) {
   const allActions = [...tasks.values()].map((t) => t.actions).sort((a, b) => a - b);
 
   return {
-    basis: 'observational',
+    basis: opts.basis || 'observational',
     project,
     source: { db: opts.db, digest: fileDigest(opts.db), readOnly: true, partial },
     window: { since: opts.since, until: opts.until, first, last },
@@ -565,6 +626,384 @@ function aggregate(db, project, opts) {
     totals,
     models: modelList,
     modelsByEffort: byEffort,
+    top: opts.top,
+    ...(opts.internal
+      ? { sessionsDetail: [...sessionStats.values()].map((s) => ({ ...s, names: [...s.names.entries()] })) }
+      : {}),
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Контролируемые прогоны: задача, манифест, работа с git
+// ---------------------------------------------------------------------------
+
+function parseFrontmatter(content) {
+  const text = String(content).replace(/^\uFEFF/, '');
+  const m = text.match(/^---\r?\n([\s\S]*?)\r?\n---\r?\n?/);
+  if (!m) return { meta: {}, body: text };
+  const meta = {};
+  for (const line of m[1].split(/\r?\n/)) {
+    const mm = line.match(/^([A-Za-z0-9_-]+)\s*:\s*(.*)$/);
+    if (mm) meta[mm[1].toLowerCase()] = mm[2].trim();
+  }
+  return { meta, body: text.slice(m[0].length) };
+}
+
+function readTaskFile(file) {
+  if (!file) throw new Error('Не задан файл задачи: --task <file>');
+  let raw;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch {
+    throw new Error(`Файл задачи не найден или нечитаем: ${file}`);
+  }
+  const { meta, body } = parseFrontmatter(raw);
+  const text = body.trim();
+  if (!text) throw new Error(`Файл задачи пуст (нет текста задания): ${file}`);
+  const name = meta.name || slugify(path.basename(file).replace(/\.[^.]+$/, '')) || 'task';
+  const models = (meta.models || '')
+    .split(',').map((s) => s.trim()).filter(Boolean);
+  const timeoutSec = /^\d+$/.test(meta.timeout || '') ? Number.parseInt(meta.timeout, 10) : null;
+  return {
+    name,
+    file,
+    text,
+    sha256: createHash('sha256').update(text).digest('hex'),
+    ref: meta.ref || null,
+    repo: meta.repo || null,
+    models,
+    timeoutSec,
+  };
+}
+
+function resolveOpencode(explicit) {
+  const candidates = [];
+  if (explicit) candidates.push(explicit);
+  if (process.env.EFFORT_METER_OPENCODE) candidates.push(process.env.EFFORT_METER_OPENCODE);
+  candidates.push('opencode');
+  candidates.push('/Applications/OpenCode.app/Contents/Resources/opencode-cli');
+  for (const c of candidates) {
+    if (!c) continue;
+    if (c.includes(path.sep)) {
+      if (fs.existsSync(c)) return c;
+    } else {
+      const r = spawnSync('which', [c], { encoding: 'utf8' });
+      if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
+    }
+  }
+  throw new Error('OpenCode CLI не найден: задайте --opencode <путь> или EFFORT_METER_OPENCODE');
+}
+
+function gitRun(repo, args) {
+  const res = spawnSync('git', ['-C', repo, ...args], { encoding: 'utf8' });
+  if (res.error) throw res.error;
+  return { code: res.status, stdout: (res.stdout || '').trim(), stderr: (res.stderr || '').trim() };
+}
+
+function resolveGitRef(repo, ref) {
+  const inside = gitRun(repo, ['rev-parse', '--is-inside-work-tree']);
+  if (inside.code !== 0 || inside.stdout !== 'true') throw new Error(`Не git-репозиторий: ${repo}`);
+  const r = gitRun(repo, ['rev-parse', '--verify', `${ref}^{commit}`]);
+  if (r.code !== 0 || !r.stdout) throw new Error(`Недоступный ref "${ref}" в ${repo}`);
+  return r.stdout;
+}
+
+function createWorkspace(repo, commit, dir) {
+  fs.mkdirSync(path.dirname(dir), { recursive: true });
+  if (fs.existsSync(dir)) fs.rmSync(dir, { recursive: true, force: true });
+  const r = gitRun(repo, ['worktree', 'add', '--detach', dir, commit]);
+  if (r.code !== 0) throw new Error(`Не удалось создать рабочее пространство: ${r.stderr || r.stdout}`);
+}
+
+function removeWorkspace(repo, dir) {
+  try { gitRun(repo, ['worktree', 'remove', '--force', dir]); } catch { /* игнор */ }
+  try { gitRun(repo, ['worktree', 'prune']); } catch { /* игнор */ }
+}
+
+function loadManifest(file) {
+  if (!fs.existsSync(file)) return null;
+  return jparse(fs.readFileSync(file, 'utf8'), null);
+}
+
+function resolveManifestFile(opts) {
+  const controlsDir = path.resolve(opts.controlsDir || 'reports/controlled');
+  if (!opts.task) throw new Error('Для контролируемого отчёта нужен --task <file|name>');
+  const raw = opts.task;
+  if (raw.endsWith('.json') && fs.existsSync(raw)) return raw;
+  if (!raw.endsWith('.json') && fs.existsSync(raw)) {
+    const task = readTaskFile(raw);
+    return path.join(controlsDir, `${task.name}.json`);
+  }
+  const direct = path.join(controlsDir, `${raw}.json`);
+  if (fs.existsSync(direct)) return direct;
+  if (fs.existsSync(raw)) return raw;
+  return direct;
+}
+
+function saveManifest(file, manifest) {
+  const abs = path.resolve(file);
+  fs.mkdirSync(path.dirname(abs), { recursive: true });
+  const tmp = `${abs}.tmp-${process.pid}`;
+  fs.writeFileSync(tmp, JSON.stringify(manifest, null, 2) + '\n');
+  fs.renameSync(tmp, abs);
+}
+
+function collectSessionsInDir(db, dir, sinceMs) {
+  return db.prepare(
+    'SELECT id FROM session_v2 WHERE directory = ? AND time_created >= ? ORDER BY time_created',
+  ).all(dir, sinceMs).map((r) => r.id);
+}
+
+// Один прогон модели: спавн OpenCode, сбор сессий, статус.
+function runModel({ opencode, model, taskText, title, cwd, timeoutSec, dbPath, startedAt }) {
+  const res = spawnSync(opencode, [
+    'run', '--model', model, '--title', title, '--auto', '--format', 'json', taskText,
+  ], {
+    cwd,
+    encoding: 'utf8',
+    timeout: Math.max(1, timeoutSec) * 1000,
+    maxBuffer: 64 * 1024 * 1024,
+    env: { ...process.env, EFFORT_METER_DB: dbPath },
+  });
+  const finishedAt = Date.now();
+  const timedOut = Boolean(res.error && res.error.code === 'ETIMEDOUT');
+  const exitCode = typeof res.status === 'number' ? res.status : null;
+
+  let jsonSessionId = null;
+  for (const line of String(res.stdout || '').split('\n')) {
+    const t = line.trim();
+    if (!t.startsWith('{')) continue;
+    const obj = jparse(t, null);
+    if (obj && (obj.sessionID || obj.sessionId || obj.session_id)) {
+      jsonSessionId = obj.sessionID || obj.sessionId || obj.session_id;
+      break;
+    }
+  }
+
+  let sessionIds = [];
+  try {
+    const db = openReadOnly(dbPath);
+    try { sessionIds = collectSessionsInDir(db, cwd, startedAt); } finally { db.close(); }
+  } catch { /* источник недоступен — оставим пусто */ }
+  if (jsonSessionId && !sessionIds.includes(jsonSessionId)) sessionIds.push(jsonSessionId);
+
+  let status;
+  if (res.signal === 'SIGINT' || exitCode === 130) status = 'cancelled';
+  else if (timedOut) status = 'failed';
+  else if (exitCode === 0) status = sessionIds.length ? 'ok' : 'incomplete';
+  else status = 'failed';
+
+  const stderrTail = String(res.stderr || '').trim().split('\n').filter(Boolean).slice(-1)[0] || null;
+  const error = timedOut ? `таймаут ${timeoutSec}с` : (exitCode !== 0 && exitCode !== null ? (stderrTail || `код ${exitCode}`) : null);
+  return { sessionIds, exitCode, status, startedAt, finishedAt, error };
+}
+
+// Харнесс: прогнать одну задачу по моделям и записать манифест.
+function runControlled(opts, deps = {}) {
+  const task = readTaskFile(opts.task);
+  const models = (opts.models && opts.models.length ? opts.models : task.models) || [];
+  if (!models.length) throw new Error('Не заданы модели: --models/--model или frontmatter models');
+  const opencode = deps.resolveOpencode ? deps.resolveOpencode(opts.opencode) : resolveOpencode(opts.opencode);
+  const repo = path.resolve(opts.repo || task.repo || opts.project || process.cwd());
+  const ref = opts.ref || task.ref || 'HEAD';
+  const timeoutSec = opts.timeout ?? task.timeoutSec ?? 900;
+  const commit = deps.resolveGitRef ? deps.resolveGitRef(repo, ref) : resolveGitRef(repo, ref);
+  const controlsDir = path.resolve(opts.controlsDir || 'reports/controlled');
+  const manifestFile = path.join(controlsDir, `${task.name}.json`);
+  const existing = loadManifest(manifestFile);
+  if (existing && existing.task && existing.task.sha256 && existing.task.sha256 !== task.sha256) {
+    throw new Error(`текст задачи изменился (sha256 ${existing.task.sha256.slice(0, 12)} → ${task.sha256.slice(0, 12)}); ` +
+      `задайте новое имя задачи или очистите ${manifestFile}`);
+  }
+  const manifest = existing || { version: 1, task: {}, runs: [] };
+  manifest.task = { name: task.name, file: task.file, sha256: task.sha256, ref, repo };
+
+  let interrupted = false;
+  const onSigint = () => { interrupted = true; };
+  process.on('SIGINT', onSigint);
+  const stamp = new Date().toISOString().replace(/[:.]/g, '-');
+  try {
+    for (const model of models) {
+      const runId = `${stamp}-${slugify(model)}`;
+      const wsDir = path.join(controlsDir, 'worktrees', task.name, runId);
+      const startedAt = Date.now();
+      const run = { id: runId, model, status: 'incomplete', sessionIds: [], exitCode: null, workspace: wsDir, startedAt, finishedAt: startedAt, error: null };
+      try {
+        createWorkspace(repo, commit, wsDir);
+        const res = runModel({
+          opencode, model, taskText: task.text,
+          title: `[effort-meter:${task.name}] ${model}`,
+          cwd: wsDir, timeoutSec, dbPath: opts.db, startedAt,
+        });
+        Object.assign(run, res, { id: runId, model, workspace: wsDir });
+      } catch (err) {
+        run.status = 'failed';
+        run.error = err.message;
+        run.finishedAt = Date.now();
+      } finally {
+        if (!opts.keepWorkspaces) removeWorkspace(repo, wsDir);
+      }
+      if (interrupted) run.status = 'cancelled';
+      manifest.runs.push(run);
+      saveManifest(manifestFile, manifest);
+      process.stderr.write(`[${model}] ${run.status} · сессий: ${run.sessionIds.length}${run.error ? ` · ${run.error}` : ''}\n`);
+      if (interrupted) break;
+    }
+  } finally {
+    process.off('SIGINT', onSigint);
+  }
+  saveManifest(manifestFile, manifest);
+  const summary = `манифест: ${manifestFile}\nзадача: ${task.name} · ref ${commit.slice(0, 12)} · прогонов: ${manifest.runs.length}`;
+  if (opts.stdout) process.stdout.write(summary + '\n');
+  process.stderr.write(summary + '\n');
+  return interrupted ? 130 : 0;
+}
+
+// ---------------------------------------------------------------------------
+// Контролируемый отчёт: сравнение моделей на одной задаче
+// ---------------------------------------------------------------------------
+
+function emptyTokens() { return { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 }; }
+function emptyBuckets() { return Object.fromEntries(BUCKETS.map((b) => [b, 0])); }
+function addTokens(a, b) {
+  a.input += num(b?.input); a.output += num(b?.output); a.reasoning += num(b?.reasoning);
+  a.cacheRead += num(b?.cacheRead); a.cacheWrite += num(b?.cacheWrite);
+}
+function emptyAcc() {
+  return {
+    sessionCount: 0, steps: 0, toolCalls: 0, failed: 0, unfinished: 0,
+    generationMs: 0, idleSkipped: 0, tokens: emptyTokens(), buckets: emptyBuckets(), names: new Map(),
+  };
+}
+function sumInto(acc, s) {
+  acc.sessionCount += 1;
+  acc.steps += s.steps; acc.toolCalls += s.toolCalls; acc.failed += s.failed; acc.unfinished += s.unfinished;
+  acc.generationMs += s.generationMs; acc.idleSkipped += s.idleSkipped;
+  addTokens(acc.tokens, s.tokens);
+  for (const b of BUCKETS) acc.buckets[b] += (s.buckets?.[b] || 0);
+  for (const [n, c] of (s.names || [])) acc.names.set(n, (acc.names.get(n) || 0) + c);
+}
+
+function buildControlledReport(db, manifest, opts, manifestFile) {
+  const runsMeta = Array.isArray(manifest.runs) ? manifest.runs : [];
+
+  // Разворачиваем корневые сессии прогонов в поддерево по parent_id,
+  // чтобы субагенты всегда попадали в агрегат, даже если в манифесте только корни.
+  const childrenByParent = new Map();
+  if (hasColumn(db, 'session_v2', 'parent_id')) {
+    for (const row of db.prepare('SELECT id, parent_id FROM session_v2').all()) {
+      if (!row.parent_id) continue;
+      if (!childrenByParent.has(row.parent_id)) childrenByParent.set(row.parent_id, []);
+      childrenByParent.get(row.parent_id).push(row.id);
+    }
+  }
+  const expand = (ids) => {
+    const out = new Set(ids);
+    const stack = [...ids];
+    while (stack.length) {
+      const id = stack.pop();
+      for (const child of childrenByParent.get(id) || []) {
+        if (!out.has(child)) { out.add(child); stack.push(child); }
+      }
+    }
+    return out;
+  };
+  const expandedByRun = new Map(runsMeta.map((r) => [r.id, expand(r.sessionIds || [])]));
+  const allIds = [...new Set([...expandedByRun.values()].flatMap((s) => [...s]))];
+
+  let base = null;
+  if (allIds.length) {
+    base = aggregate(db, {
+      name: manifest.task.name, worktree: manifest.task.file, ids: [], sessionIds: allIds, viaFallback: false,
+    }, { ...opts, basis: 'controlled', internal: true });
+  }
+  const detail = (base && base.sessionsDetail) || [];
+  const statById = new Map(detail.map((s) => [s.id, s]));
+
+  const runs = runsMeta
+    .slice()
+    .sort((a, b) => String(a.model).localeCompare(String(b.model)) || (a.startedAt - b.startedAt) || String(a.id).localeCompare(String(b.id)))
+    .map((run) => {
+      const acc = emptyAcc();
+      for (const sid of expandedByRun.get(run.id) || []) { const s = statById.get(sid); if (s) sumInto(acc, s); }
+      const valid = (run.status === 'ok' || run.status === 'failed') && acc.sessionCount > 0;
+      return {
+        id: run.id, model: run.model, status: run.status, exitCode: run.exitCode,
+        workspace: run.workspace, startedAt: run.startedAt, finishedAt: run.finishedAt, error: run.error ?? null,
+        sessionIds: run.sessionIds || [], sessionCount: acc.sessionCount,
+        steps: acc.steps, toolCalls: acc.toolCalls, failed: acc.failed, unfinished: acc.unfinished,
+        generationMs: acc.generationMs, idleSkipped: acc.idleSkipped, tokens: acc.tokens,
+        actions: acc.toolCalls + acc.steps, valid,
+        buckets: acc.buckets, names: [...acc.names.entries()].sort((a, b) => b[1] - a[1]),
+      };
+    });
+
+  const byModel = new Map();
+  for (const run of runs) {
+    if (!byModel.has(run.model)) byModel.set(run.model, { key: run.model, runIds: [], actions: [], steps: 0, toolCalls: 0, failed: 0, unfinished: 0, generationMs: 0, idleSkipped: 0, tokens: emptyTokens(), buckets: emptyBuckets(), names: new Map() });
+    const m = byModel.get(run.model);
+    m.runIds.push(run.id);
+    if (!run.valid) continue;
+    m.actions.push(run.actions);
+    m.steps += run.steps; m.toolCalls += run.toolCalls; m.failed += run.failed; m.unfinished += run.unfinished;
+    m.generationMs += run.generationMs; m.idleSkipped += run.idleSkipped;
+    addTokens(m.tokens, run.tokens);
+    for (const b of BUCKETS) m.buckets[b] += run.buckets[b];
+    for (const [n, c] of run.names) m.names.set(n, (m.names.get(n) || 0) + c);
+  }
+
+  const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 40;
+  const models = [...byModel.values()].map((m) => {
+    const actions = m.actions.slice().sort((a, b) => a - b);
+    const med = Math.round(quantile(actions, 0.5));
+    const idx = effortIndex(med, effortK);
+    return {
+      key: m.key, runIds: m.runIds, runCount: m.runIds.length, validRunCount: actions.length,
+      noData: actions.length === 0, actions, medActions: med, p90Actions: Math.round(quantile(actions, 0.9)),
+      effortIndex: idx, effortBand: bandKey(idx),
+      steps: m.steps, toolCalls: m.toolCalls, failed: m.failed, unfinished: m.unfinished,
+      generationMs: m.generationMs, idleSkipped: m.idleSkipped, tokens: m.tokens,
+      tools: { total: m.toolCalls, failed: m.failed, unfinished: m.unfinished, buckets: m.buckets, names: [...m.names.entries()].sort((a, b) => b[1] - a[1]) },
+    };
+  });
+  const modelsByEffort = models.slice().sort((a, b) => b.effortIndex - a.effortIndex || b.toolCalls - a.toolCalls || a.key.localeCompare(b.key));
+
+  const validRuns = runs.filter((r) => r.valid);
+  const allActions = validRuns.map((r) => r.actions).sort((a, b) => a - b);
+  const totals = {
+    runs: runs.length,
+    ok: runs.filter((r) => r.status === 'ok').length,
+    failed: runs.filter((r) => r.status === 'failed').length,
+    incomplete: runs.filter((r) => r.status === 'incomplete').length,
+    cancelled: runs.filter((r) => r.status === 'cancelled').length,
+    sessions: runs.reduce((n, r) => n + r.sessionCount, 0),
+    steps: runs.reduce((n, r) => n + r.steps, 0),
+    toolCalls: runs.reduce((n, r) => n + r.toolCalls, 0),
+    failed: runs.reduce((n, r) => n + r.failed, 0),
+    generationMs: runs.reduce((n, r) => n + r.generationMs, 0),
+    idleSkipped: runs.reduce((n, r) => n + r.idleSkipped, 0),
+    tokens: runs.reduce((acc, r) => { addTokens(acc, r.tokens); return acc; }, emptyTokens()),
+  };
+
+  return {
+    basis: 'controlled',
+    task: { name: manifest.task.name, file: manifest.task.file, sha256: manifest.task.sha256, ref: manifest.task.ref },
+    source: base ? base.source : { db: opts.db, digest: fileDigest(opts.db), readOnly: true, partial: false },
+    window: base ? base.window : { since: null, until: null, first: null, last: null },
+    spanCapMinutes: opts.spanCap ?? 10,
+    effort: {
+      unit: 'действия на прогон (вызовы инструментов + шаги)',
+      referenceK: effortK,
+      runsInScope: allActions.length,
+      medianActions: Math.round(quantile(allActions, 0.5)),
+      p90Actions: Math.round(quantile(allActions, 0.9)),
+    },
+    totals,
+    runs,
+    models,
+    modelsByEffort,
+    manifestFile,
+    controlsDir: path.resolve(opts.controlsDir || 'reports/controlled'),
     top: opts.top,
   };
 }
@@ -959,6 +1398,225 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   return H.join('\n') + '\n';
 }
 
+function renderControlledMarkdown(r) {
+  const L = [];
+  const { task, totals } = r;
+  L.push(`# Effort Meter — контроль: ${task.name}`);
+  L.push('');
+  L.push('**Основа сравнения: контролируемая** — одна задача, прогнанная по моделям в одинаковых условиях (один ref, чистое рабочее пространство).');
+  L.push('');
+  L.push(`- Задача: \`${task.name}\` (${task.file}) · sha256 \`${String(task.sha256 || '').slice(0, 12)}\``);
+  L.push(`- Ref: \`${task.ref}\``);
+  L.push(`- Прогонов: ${totals.runs} (ok: ${totals.ok}, failed: ${totals.failed}, incomplete: ${totals.incomplete}, cancelled: ${totals.cancelled}) · моделей: ${r.models.length}`);
+  L.push(`- Окно: ${fmtDate(r.window.first)} → ${fmtDate(r.window.last)}`);
+  L.push(`- Источник: \`${r.source.db}\` (открыта только на чтение) · отпечаток \`${r.source.digest}\``);
+  L.push(`- Манифест: \`${r.manifestFile}\``);
+  if (r.source.partial) L.push('- Часть полей источника отсутствовала: значения показаны как `0`/`н/д`.');
+  L.push('');
+
+  if (!r.models.length) {
+    L.push('_Прогонов этой задачи нет: сначала запустите `effort-meter.mjs run --task <file> --models …`._');
+    return L.join('\n') + '\n';
+  }
+
+  L.push('## Effort Index — сравнение на одной задаче');
+  L.push('');
+  L.push(`Одно число на модель: **${r.effort.unit}**, шкала \`100·a/(a+${r.effort.referenceK})\`, уровни ${BAND_LIST}.`);
+  L.push(`Валидных прогонов: **${fmtInt(r.effort.runsInScope)}** · медиана **${fmtInt(r.effort.medianActions)}** действий на прогон · p90 **${fmtInt(r.effort.p90Actions)}**.`);
+  L.push('');
+  L.push('| модель | Effort | | уровень | прогонов | медиана действий/прогон | p90 | ошибки % |');
+  L.push('|---|---:|:--|:--|---:|---:|---:|---:|');
+  for (const m of r.modelsByEffort) {
+    if (m.noData) {
+      L.push(`| \`${m.key}\` | — | | _нет данных_ | 0 | — | — | — |`);
+      continue;
+    }
+    const thin = m.validRunCount > 0 && m.validRunCount < 3 ? '*' : '';
+    L.push(`| \`${m.key}\`${thin} | **${m.effortIndex}** | \`${bar(m.effortIndex)}\` | ${BAND_LABEL[m.effortBand]} | ` +
+      `${m.validRunCount} | ${fmtInt(m.medActions)} | ${fmtInt(m.p90Actions)} | ${pct(m.tools.failed, m.tools.total).toFixed(1)}% |`);
+  }
+  L.push('');
+  L.push('_`*` — меньше 3 валидных прогонов: индекс ориентировочный. Модели без валидных прогонов помечены «нет данных»._');
+  L.push('');
+
+  L.push('## Прогоны');
+  L.push('');
+  L.push('| модель | статус | действий | шагов | вызовов | ошибок | время | токены | сессий |');
+  L.push('|---|---|---:|---:|---:|---:|---:|---:|---:|');
+  for (const run of r.runs) {
+    const tok = run.tokens.input + run.tokens.output + run.tokens.reasoning;
+    L.push(`| \`${run.model}\` | ${run.status} | ${run.valid ? fmtInt(run.actions) : '—'} | ${fmtInt(run.steps)} | ` +
+      `${fmtInt(run.toolCalls)} | ${fmtInt(run.failed)} | ${fmtDuration(run.generationMs)} | ${fmtInt(tok)} | ${run.sessionCount} |`);
+  }
+  L.push('');
+  const bad = r.runs.filter((run) => run.status === 'failed' || run.status === 'incomplete' || run.status === 'cancelled');
+  if (bad.length) {
+    L.push('Неполные/провалившиеся прогоны:');
+    for (const run of bad) L.push(`- \`${run.model}\` — ${run.status}${run.error ? `: ${run.error}` : ''}`);
+    L.push('');
+  }
+
+  L.push('## Итого');
+  L.push('');
+  L.push(`По **${totals.runs}** прогонам: **${fmtInt(totals.steps)}** шагов · **${fmtInt(totals.toolCalls)}** вызовов ` +
+    `(**${fmtInt(totals.failed)}** с ошибкой, ${pct(totals.failed, totals.toolCalls).toFixed(1)}%) · ` +
+    `**${fmtDuration(totals.generationMs)}** чистого времени · ` +
+    `**${fmtInt(totals.tokens.input + totals.tokens.output + totals.tokens.reasoning)}** токенов.`);
+  L.push('');
+
+  L.push('## Как читать цифры');
+  L.push('');
+  L.push('- **Основа** — цифры **контролируемые**: одна задача, один ref, чистый worktree на каждый прогон.');
+  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на прогон**, где действия = вызовы инструментов + шаги, включая субагентов прогона.');
+  L.push('- **Прогон** — однократное исполнение задачи одной моделью; повторные прогоны одной модели агрегируются (медиана действий, суммы).');
+  L.push('- **Провалы** — `failed`/`incomplete`/`cancelled` прогоны перечислены и не подменяют валидные; модель без валидных прогонов — «нет данных».');
+  L.push('- **Время** — активные интервалы ответов модели; ходы длиннее `--span-cap` отбрасываются как простой.');
+  L.push('- **Code Mode** — вызовы `execute` разложены на вложенные инструменты.');
+  L.push('- **Только чтение** — при построении отчёта база открывается `readOnly` + `query_only`; сессии прогонов создаёт сам OpenCode.');
+  L.push('- **Оговорка** — контролируемый базис сравнивает модели на *одной* задаче; он не заменяет наблюдательный отчёт по реальным сессиям.');
+  L.push('');
+
+  L.push('## Как выбрать модель');
+  L.push('');
+  const withData = r.models.filter((m) => !m.noData);
+  if (withData.length) {
+    const lightest = withData.reduce((a, b) => (a.medActions <= b.medActions ? a : b));
+    const leanest = withData.reduce((a, b) => {
+      const ta = a.steps > 0 ? (a.tokens.input + a.tokens.output + a.tokens.reasoning) / a.steps : Infinity;
+      const tb = b.steps > 0 ? (b.tokens.input + b.tokens.output + b.tokens.reasoning) / b.steps : Infinity;
+      return ta <= tb ? a : b;
+    });
+    const steadiest = withData.reduce((a, b) => (pct(a.tools.failed, a.tools.total) <= pct(b.tools.failed, b.tools.total) ? a : b));
+    L.push(`- Меньше действий на прогон: \`${lightest.key}\` (медиана ${fmtInt(lightest.medActions)}).`);
+    L.push(`- Меньше токенов на шаг: \`${leanest.key}\`.`);
+    L.push(`- Наибольшая надёжность: \`${steadiest.key}\` (${pct(steadiest.tools.failed, steadiest.tools.total).toFixed(1)}% ошибок).`);
+    L.push('');
+    L.push('_Выбор — за вашим приоритетом; для одного прогона индекс ориентировочный, добавьте повторы._');
+  } else {
+    L.push('_Нет валидных прогонов для выбора модели._');
+  }
+  L.push('');
+  return L.join('\n');
+}
+
+function renderControlledHtml(r) {
+  const e = escapeHtml;
+  const { task, totals } = r;
+  const title = `контроль: ${task.name}`;
+  const H = [];
+  H.push('<!doctype html>');
+  H.push('<html lang="ru"><head><meta charset="utf-8">');
+  H.push('<meta name="viewport" content="width=device-width, initial-scale=1">');
+  H.push(`<title>Effort Meter — ${e(title)}</title>`);
+  H.push('<style>');
+  H.push(`
+:root{--bg:#f6f8fb;--card:#fff;--ink:#1f2933;--muted:#64748b;--line:#e3e8ef;--blue:#4b7bec;--green:#22a06b;--amber:#f0932b;--red:#e74c3c;}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
+.wrap{max-width:1040px;margin:0 auto;padding:32px 20px 64px}
+h1{font-size:26px;margin:0 0 6px}
+h2{font-size:19px;margin:34px 0 10px;padding-bottom:6px;border-bottom:1px solid var(--line)}
+code{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12.5px;background:#eef2f7;padding:1px 5px;border-radius:4px}
+.hero{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:22px 24px}
+.badge{display:inline-block;font-size:12px;font-weight:600;background:#fdeedd;color:var(--amber);border-radius:999px;padding:2px 10px;vertical-align:2px}
+dl.meta{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:8px 24px;margin:0}
+dt{font-size:11px;text-transform:uppercase;letter-spacing:.04em;color:var(--muted)}
+dd{margin:0;overflow-wrap:anywhere}
+section{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:6px 24px 20px;margin-top:20px}
+table{width:100%;border-collapse:collapse;margin:10px 0;font-size:13.5px}
+th,td{padding:7px 9px;border-bottom:1px solid var(--line);text-align:left;white-space:nowrap}
+th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--muted);font-weight:600}
+.num{text-align:right;font-variant-numeric:tabular-nums}
+.tablewrap{overflow-x:auto}
+.bar{display:inline-block;width:120px;height:10px;background:#e9edf2;border-radius:5px;overflow:hidden;vertical-align:middle}
+.bar i{display:block;height:100%;background:var(--blue)}
+.bar.light i{background:var(--green)}.bar.moderate i{background:var(--blue)}.bar.heavy i{background:var(--amber)}.bar.veryheavy i{background:var(--red)}
+.pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px}
+.pill.light{background:#e4f6ee;color:var(--green)}.pill.moderate{background:#e8f0fe;color:var(--blue)}.pill.heavy{background:#fdeedd;color:var(--amber)}.pill.veryheavy{background:#fdecea;color:var(--red)}
+.note,.muted{color:var(--muted);font-size:13px}
+ul.notes{margin:6px 0;padding-left:20px}
+ul.notes li{margin:5px 0}
+footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
+`);
+  H.push('</style></head><body><div class="wrap">');
+  H.push('<header class="hero">');
+  H.push(`<h1>Effort Meter — ${e(title)}</h1>`);
+  H.push('<p><span class="badge">контролируемая</span> Одна задача, один ref, чистое рабочее пространство на прогон.</p>');
+  H.push('<dl class="meta">');
+  H.push(`<div><dt>Задача</dt><dd><code>${e(task.name)}</code> · sha256 <code>${e(String(task.sha256 || '').slice(0, 12))}</code></dd></div>`);
+  H.push(`<div><dt>Ref</dt><dd><code>${e(task.ref)}</code></dd></div>`);
+  H.push(`<div><dt>Прогонов</dt><dd>${totals.runs} (ok ${totals.ok}, failed ${totals.failed}, incomplete ${totals.incomplete}, cancelled ${totals.cancelled})</dd></div>`);
+  H.push(`<div><dt>Окно</dt><dd>${e(fmtDate(r.window.first))} → ${e(fmtDate(r.window.last))}</dd></div>`);
+  H.push(`<div><dt>Источник</dt><dd><code>${e(r.source.db)}</code> · отпечаток <code>${e(r.source.digest)}</code></dd></div>`);
+  H.push(`<div><dt>Манифест</dt><dd><code>${e(r.manifestFile)}</code></dd></div>`);
+  H.push('</dl></header>');
+  if (r.source.partial) H.push('<p class="note">Часть полей источника отсутствовала: значения показаны как 0/н/д.</p>');
+
+  if (!r.models.length) {
+    H.push('<section><p class="muted">Прогонов этой задачи нет: сначала запустите <code>run</code>.</p></section></div></body></html>');
+    return H.join('\n') + '\n';
+  }
+
+  H.push('<section><h2>Effort Index — сравнение на одной задаче</h2>');
+  H.push(`<p>Одно число на модель: <strong>${e(r.effort.unit)}</strong>, шкала <code>100·a/(a+${r.effort.referenceK})</code>, уровни ${BAND_LIST}.</p>`);
+  H.push(`<p class="muted">Валидных прогонов: <strong>${fmtInt(r.effort.runsInScope)}</strong> · медиана <strong>${fmtInt(r.effort.medianActions)}</strong> · p90 <strong>${fmtInt(r.effort.p90Actions)}</strong>.</p>`);
+  H.push('<div class="tablewrap"><table><thead><tr><th>модель</th><th class="num">Effort</th><th>шкала</th><th>уровень</th><th class="num">прогонов</th><th class="num">медиана действий/прогон</th><th class="num">p90</th><th class="num">ошибки %</th></tr></thead><tbody>');
+  for (const m of r.modelsByEffort) {
+    if (m.noData) {
+      H.push(`<tr><td><code>${e(m.key)}</code></td><td class="num">—</td><td></td><td><span class="muted">нет данных</span></td><td class="num">0</td><td class="num">—</td><td class="num">—</td><td class="num">—</td></tr>`);
+      continue;
+    }
+    const thin = m.validRunCount > 0 && m.validRunCount < 3 ? ' <span class="muted">*</span>' : '';
+    H.push('<tr>');
+    H.push(`<td><code>${e(m.key)}</code>${thin}</td>`);
+    H.push(`<td class="num"><strong>${m.effortIndex}</strong></td>`);
+    H.push(`<td><span class="bar ${m.effortBand}"><i style="width:${Math.max(0, Math.min(100, m.effortIndex))}%"></i></span></td>`);
+    H.push(`<td><span class="pill ${m.effortBand}">${e(BAND_LABEL[m.effortBand])}</span></td>`);
+    H.push(`<td class="num">${m.validRunCount}</td>`);
+    H.push(`<td class="num">${fmtInt(m.medActions)}</td>`);
+    H.push(`<td class="num">${fmtInt(m.p90Actions)}</td>`);
+    H.push(`<td class="num">${pct(m.tools.failed, m.tools.total).toFixed(1)}%</td>`);
+    H.push('</tr>');
+  }
+  H.push('</tbody></table></div>');
+  H.push('<p class="note"><span class="muted">* меньше 3 валидных прогонов: ориентировочно.</span></p></section>');
+
+  H.push('<section><h2>Прогоны</h2><div class="tablewrap"><table><thead><tr><th>модель</th><th>статус</th><th class="num">действий</th><th class="num">шагов</th><th class="num">вызовов</th><th class="num">ошибок</th><th class="num">время</th><th class="num">токены</th><th class="num">сессий</th></tr></thead><tbody>');
+  for (const run of r.runs) {
+    const tok = run.tokens.input + run.tokens.output + run.tokens.reasoning;
+    H.push('<tr>');
+    H.push(`<td><code>${e(run.model)}</code></td><td>${e(run.status)}</td>`);
+    H.push(`<td class="num">${run.valid ? fmtInt(run.actions) : '—'}</td>`);
+    H.push(`<td class="num">${fmtInt(run.steps)}</td>`);
+    H.push(`<td class="num">${fmtInt(run.toolCalls)}</td>`);
+    H.push(`<td class="num">${fmtInt(run.failed)}</td>`);
+    H.push(`<td class="num">${fmtDuration(run.generationMs)}</td>`);
+    H.push(`<td class="num">${fmtInt(tok)}</td>`);
+    H.push(`<td class="num">${run.sessionCount}</td>`);
+    H.push('</tr>');
+  }
+  H.push('</tbody></table></div></section>');
+
+  H.push('<section><h2>Итого</h2>');
+  H.push(`<p>По <strong>${totals.runs}</strong> прогонам: <strong>${fmtInt(totals.steps)}</strong> шагов · <strong>${fmtInt(totals.toolCalls)}</strong> вызовов (<strong>${fmtInt(totals.failed)}</strong> с ошибкой, ${pct(totals.failed, totals.toolCalls).toFixed(1)}%) · <strong>${fmtDuration(totals.generationMs)}</strong> времени · <strong>${fmtInt(totals.tokens.input + totals.tokens.output + totals.tokens.reasoning)}</strong> токенов.</p>`);
+  H.push('</section>');
+
+  H.push('<section><h2>Как читать цифры</h2><ul class="notes">');
+  const notes = [
+    ['Основа', 'цифры <em>контролируемые</em>: одна задача, один ref, чистый worktree на прогон.'],
+    ['Effort Index', 'по <strong>действиям на прогон</strong> (вызовы + шаги, включая субагентов).'],
+    ['Прогон', 'однократное исполнение задачи одной моделью; повторы агрегируются.'],
+    ['Провалы', 'failed/incomplete/cancelled перечислены; модель без валидных прогонов — «нет данных».'],
+    ['Только чтение', 'при отчёте база открывается readOnly + query_only; сессии создаёт OpenCode.'],
+  ];
+  for (const [k, v] of notes) H.push(`<li><strong>${e(k)}</strong> — ${v}</li>`);
+  H.push('</ul></section>');
+
+  H.push(`<footer>Effort Meter · контролируемый отчёт · источник <code>${e(r.source.db)}</code></footer>`);
+  H.push('</div></body></html>');
+  return H.join('\n') + '\n';
+}
+
 // ---------------------------------------------------------------------------
 // Точка входа
 // ---------------------------------------------------------------------------
@@ -969,9 +1627,54 @@ function main() {
   catch (err) { console.error(`ошибка: ${err.message}\n`); process.stderr.write(HELP); process.exit(2); }
   if (opts.help) { process.stdout.write(HELP); return; }
 
+  if (opts.mode === 'run') {
+    try {
+      process.exit(runControlled(opts));
+    } catch (err) {
+      console.error(`ошибка: ${err.message}`);
+      process.exit(2);
+    }
+  }
+
   try {
     if (opts.since != null && opts.until != null && opts.since > opts.until) {
       console.error('предупреждение: --since позже --until — выборка будет пустой');
+    }
+
+    if (opts.basis === 'controlled') {
+      const manifestFile = resolveManifestFile(opts);
+      const manifest = loadManifest(manifestFile);
+      if (!manifest) {
+        throw new Error(`Манифест не найден: ${manifestFile}. Сначала запустите: effort-meter.mjs run --task <file> --models …`);
+      }
+      const digestBefore = fileDigest(opts.db);
+      const db = openReadOnly(opts.db);
+      let result;
+      try { result = buildControlledReport(db, manifest, opts, manifestFile); }
+      finally { db.close(); }
+      const digestAfter = fileDigest(opts.db);
+      result.source.digestBefore = digestBefore;
+      result.source.digestAfter = digestAfter;
+      result.source.unchanged = digestBefore === digestAfter;
+
+      const stamp = new Date().toISOString().slice(0, 10);
+      const ext = opts.format === 'json' ? 'json' : opts.format === 'html' ? 'html' : 'md';
+      const outPath = opts.out || path.join('reports', `${slugify('control-' + result.task.name)}-${stamp}.${ext}`);
+      const body = opts.format === 'json'
+        ? JSON.stringify(result, null, 2) + '\n'
+        : opts.format === 'html' ? renderControlledHtml(result) : renderControlledMarkdown(result);
+      fs.mkdirSync(path.dirname(path.resolve(outPath)), { recursive: true });
+      fs.writeFileSync(outPath, body);
+      if (opts.stdout) process.stdout.write(body);
+
+      const { totals } = result;
+      console.error(
+        `отчёт: ${outPath}\n` +
+        `основа: контролируемая · задача: ${result.task.name} · ref: ${String(result.task.ref).slice(0, 12)}\n` +
+        `моделей: ${result.models.length} · прогонов: ${totals.runs} (ok ${totals.ok}, failed ${totals.failed}, incomplete ${totals.incomplete}, cancelled ${totals.cancelled})\n` +
+        `отпечаток БД: ${digestBefore} → ${digestAfter} (${result.source.unchanged ? 'без изменений' : 'изменена другими процессами'})`,
+      );
+      return;
     }
 
     const digestBefore = fileDigest(opts.db);
@@ -1039,6 +1742,19 @@ export {
   aggregate,
   renderMarkdown,
   renderHtml,
+  parseFrontmatter,
+  readTaskFile,
+  resolveOpencode,
+  resolveGitRef,
+  createWorkspace,
+  removeWorkspace,
+  loadManifest,
+  saveManifest,
+  resolveManifestFile,
+  runControlled,
+  buildControlledReport,
+  renderControlledMarkdown,
+  renderControlledHtml,
   main,
   BUCKETS,
 };
