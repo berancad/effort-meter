@@ -43,7 +43,7 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
   --format <fmt>     md | html | json (по умолчанию: md); алиас -f
   --top <n>          Сколько топ-инструментов на модель, целое ≥ 1 (по умолчанию: 12)
   --span-cap <мин>   Ходы дольше этого считать простоем, число ≥ 0 (по умолчанию: 10)
-  --effort-k <n>     Опорная точка кривой усилий a/(a+k), число > 0 (по умолчанию: 40)
+  --effort-k <n>     Опорная точка кривой усилий a/(a+k), число > 0 (по умолчанию: 42)
   --stdout           Печатать отчёт в stdout вместе с записью в файл
 
 Опции режима run:
@@ -93,7 +93,7 @@ function parseArgs(argv) {
     format: 'md',
     top: 12,
     spanCap: 10,
-    effortK: 40,
+    effortK: 42,
     stdout: false,
     help: false,
     // Контролируемые прогоны
@@ -202,7 +202,36 @@ function slugify(s) {
 // Уровни Effort Index: ключ (для CSS) и русская подпись.
 const BAND_LABEL = { light: 'Слабый', moderate: 'Умеренный', heavy: 'Тяжёлый', veryheavy: 'Очень тяжёлый' };
 const BAND_LIST = 'Слабый / Умеренный / Тяжёлый / Очень тяжёлый';
-const bandKey = (i) => (i < 25 ? 'light' : i < 50 ? 'moderate' : i < 75 ? 'heavy' : 'veryheavy');
+
+// Уровень — квартиль перцентиля позиции модели в отчёте (не значение индекса).
+// Перцентиль относителен ко всей популяции отчёта, поэтому считается пост-процессом.
+const MIN_MODELS_FOR_LABELS = 4;
+const bandFromPercentile = (p) => (p <= 25 ? 'veryheavy' : p <= 50 ? 'heavy' : p <= 75 ? 'moderate' : 'light');
+
+// Назначает `effortPercentile` и `effortBand` по позиции моделей отчёта. Модели с
+// равной медианой образуют одну группу и получают одинаковые значения; при числе
+// моделей меньше MIN_MODELS_FOR_LABELS текстовые метки подавляются (`effortBand: null`).
+function assignBands(models) {
+  const ordered = [...models].sort((a, b) => (b.medActions ?? 0) - (a.medActions ?? 0));
+  const n = ordered.length;
+  const showLabels = n >= MIN_MODELS_FOR_LABELS;
+  let i = 0;
+  while (i < n) {
+    const start = i;
+    const med = ordered[i].medActions ?? 0;
+    while (i < n && (ordered[i].medActions ?? 0) === med) i++;
+    const p = Math.round((100 * ((start + 1) + i)) / (2 * n));
+    for (let j = start; j < i; j++) {
+      ordered[j].effortPercentile = p;
+      ordered[j].effortBand = showLabels ? bandFromPercentile(p) : null;
+    }
+  }
+  return models;
+}
+
+// Подпись уровня для текстовых форматов: «Тяжёлый · топ 50 %» или «— · топ 100 %».
+const bandCell = (m) =>
+  `${m.effortBand ? BAND_LABEL[m.effortBand] : '—'} · топ ${m.effortPercentile} %`;
 
 // Квантиль по отсортированному массиву с линейной интерполяцией.
 // Пустой массив → 0; q принимается в диапазоне 0..1.
@@ -214,9 +243,9 @@ function quantile(sorted, q) {
 }
 
 // Effort Index 0–100: насыщающаяся абсолютная кривая a/(a+K).
-function effortIndex(medianActions, k = 40) {
+function effortIndex(medianActions, k = 42) {
   const median = Number.isFinite(medianActions) ? medianActions : 0;
-  const ref = Number.isFinite(k) && k > 0 ? k : 40;
+  const ref = Number.isFinite(k) && k > 0 ? k : 42;
   return Math.round((100 * median) / (median + ref));
 }
 
@@ -569,7 +598,7 @@ function aggregate(db, project, opts) {
 
   // Усилие — на задачу, чтобы объём сессий не доминировал. Индекс использует
   // устойчивую насыщающуюся кривую a/(a+K), поэтому сравним между прогонами.
-  const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 40;
+  const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 42;
 
   for (const m of modelList) {
     const actions = tasks.size
@@ -580,10 +609,11 @@ function aggregate(db, project, opts) {
     m.medActions = Math.round(quantile(actions, 0.5));
     m.p90Actions = Math.round(quantile(actions, 0.9));
     m.effortIndex = effortIndex(m.medActions, effortK);
-    m.effortBand = bandKey(m.effortIndex);
   }
   // Пересортировка моделей по усилию для главного вида.
   const byEffort = [...modelList].sort((a, b) => b.effortIndex - a.effortIndex || b.steps - a.steps);
+  // Уровень и перцентиль — по позиции среди моделей этого отчёта.
+  assignBands(byEffort);
 
   const totals = {
     sessions: sessions.length,
@@ -952,7 +982,7 @@ function buildControlledReport(db, manifest, opts, manifestFile) {
     for (const [n, c] of run.names) m.names.set(n, (m.names.get(n) || 0) + c);
   }
 
-  const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 40;
+  const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 42;
   const models = [...byModel.values()].map((m) => {
     const actions = m.actions.slice().sort((a, b) => a - b);
     const med = Math.round(quantile(actions, 0.5));
@@ -960,13 +990,14 @@ function buildControlledReport(db, manifest, opts, manifestFile) {
     return {
       key: m.key, runIds: m.runIds, runCount: m.runIds.length, validRunCount: actions.length,
       noData: actions.length === 0, actions, medActions: med, p90Actions: Math.round(quantile(actions, 0.9)),
-      effortIndex: idx, effortBand: bandKey(idx),
+      effortIndex: idx,
       steps: m.steps, toolCalls: m.toolCalls, failed: m.failed, unfinished: m.unfinished,
       generationMs: m.generationMs, idleSkipped: m.idleSkipped, tokens: m.tokens,
       tools: { total: m.toolCalls, failed: m.failed, unfinished: m.unfinished, buckets: m.buckets, names: [...m.names.entries()].sort((a, b) => b[1] - a[1]) },
     };
   });
   const modelsByEffort = models.slice().sort((a, b) => b.effortIndex - a.effortIndex || b.toolCalls - a.toolCalls || a.key.localeCompare(b.key));
+  assignBands(modelsByEffort);
 
   const validRuns = runs.filter((r) => r.valid);
   const allActions = validRuns.map((r) => r.actions).sort((a, b) => a - b);
@@ -1034,14 +1065,14 @@ function renderMarkdown(r) {
 
   L.push('## Effort Index — итог');
   L.push('');
-  L.push(`Одно число на модель: **${r.effort.unit}**, шкала \`100·a/(a+${r.effort.referenceK})\`, уровни ${BAND_LIST}.`);
+  L.push(`Одно число на модель: **${r.effort.unit}**, шкала \`100·a/(a+${r.effort.referenceK})\`, уровни — квартили позиции в отчёте (${BAND_LIST}), рядом — перцентиль.`);
   L.push(`В выборке: **${fmtInt(r.effort.tasksInScope)}** задач · медиана **${fmtInt(r.effort.medianActions)}** действий на задачу · p90 **${fmtInt(r.effort.p90Actions)}**.`);
   L.push('');
   L.push('| модель | Effort | | уровень | задач | медиана действий/задача | p90 | ошибки % |');
   L.push('|---|---:|:--|:--|---:|---:|---:|---:|');
   for (const m of r.modelsByEffort) {
     const thin = m.taskCount > 0 && m.taskCount < 3 ? '*' : '';
-    L.push(`| \`${m.key}\`${thin} | **${m.effortIndex}** | \`${bar(m.effortIndex)}\` | ${BAND_LABEL[m.effortBand]} | ` +
+    L.push(`| \`${m.key}\`${thin} | **${m.effortIndex}** | \`${bar(m.effortIndex)}\` | ${bandCell(m)} | ` +
       `${m.taskCount} | ${fmtInt(m.medActions)} | ${fmtInt(m.p90Actions)} | ${pct(m.tools.failed, m.tools.total).toFixed(1)}% |`);
   }
   L.push('');
@@ -1108,7 +1139,7 @@ function renderMarkdown(r) {
   L.push('## Как читать цифры');
   L.push('');
   L.push('- **Основа** — все цифры *наблюдательные*: реальные сессии одного проекта, без контролируемых прогонов одной задачи.');
-  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на задачу**, где задача — это сессия-родитель с субагентами, а действия = вызовы инструментов + шаги. Устойчивая кривая держит число сравнимым между прогонами; `--effort-k` меняет середину шкалы.');
+  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на задачу**, где задача — это сессия-родитель с субагентами, а действия = вызовы инструментов + шаги. Кривая абсолютная (`K = ${r.effort.referenceK}` по умолчанию), поэтому число сравнимо между прогонами; `--effort-k` меняет середину шкалы. **Уровни** — квартили позиции модели в отчёте (Слабый / Умеренный / Тяжёлый / Очень тяжёлый); рядом — число перцентиля, например «Тяжёлый · топ 50 %».');
   L.push('- **Время** — сумма длительностей ходов модели (`created → completed` по ответам ассистента), то есть время на выдачу ответа, а не календарный интервал сессии.');
   L.push(`- **Простои** — ходы длиннее ${r.spanCapMinutes} мин отбрасываются как простой (сон, зависшая локация); увеличьте через \`--span-cap\`.`);
   L.push('- **Ошибки** — вызовы инструментов со статусом `error`, доля от всех вызовов; `running` отдельно учитывается как «незавершённые».');
@@ -1199,11 +1230,13 @@ tbody tr:hover{background:#f9fbfe}
 .bar.moderate i{background:var(--blue)}
 .bar.heavy i{background:var(--amber)}
 .bar.veryheavy i{background:var(--red)}
+.bar.band-neutral i{background:var(--muted)}
 .pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px}
 .pill.light{background:#e4f6ee;color:var(--green)}
 .pill.moderate{background:#e8f0fe;color:var(--blue)}
 .pill.heavy{background:#fdeedd;color:var(--amber)}
 .pill.veryheavy{background:#fdecea;color:var(--red)}
+.pill.band-neutral{background:#eef2f7;color:var(--muted)}
 .note,.muted{color:var(--muted);font-size:13px}
 ul.notes{margin:6px 0;padding-left:20px}
 ul.notes li{margin:5px 0}
@@ -1234,7 +1267,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
 
   // Effort Index
   H.push('<section><h2>Effort Index — итог</h2>');
-  H.push(`<p>Одно число на модель: <strong>${e(r.effort.unit)}</strong>, шкала <code>100·a/(a+${r.effort.referenceK})</code>, уровни ${BAND_LIST}.</p>`);
+  H.push(`<p>Одно число на модель: <strong>${e(r.effort.unit)}</strong>, шкала <code>100·a/(a+${r.effort.referenceK})</code>, уровни — квартили позиции в отчёте (${BAND_LIST}), рядом — перцентиль.</p>`);
   H.push(`<p class="muted">В выборке: <strong>${fmtInt(r.effort.tasksInScope)}</strong> задач · медиана <strong>${fmtInt(r.effort.medianActions)}</strong> действий на задачу · p90 <strong>${fmtInt(r.effort.p90Actions)}</strong>.</p>`);
   H.push('<div class="tablewrap"><table><thead><tr>');
   for (const h of ['модель', 'Effort', 'шкала', 'уровень', 'задач', 'медиана действий/задача', 'p90', 'ошибки %']) {
@@ -1246,8 +1279,8 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     H.push('<tr>');
     H.push(`<td><code>${e(m.key)}</code>${thin}</td>`);
     H.push(`<td class="num"><strong>${m.effortIndex}</strong></td>`);
-    H.push(`<td>${bar(m.effortIndex, m.effortBand)}</td>`);
-    H.push(`<td><span class="pill ${m.effortBand}">${e(BAND_LABEL[m.effortBand])}</span></td>`);
+    H.push(`<td>${bar(m.effortIndex, m.effortBand || 'band-neutral')}</td>`);
+    H.push(`<td><span class="pill ${m.effortBand || 'band-neutral'}">${m.effortBand ? e(BAND_LABEL[m.effortBand]) : '—'} · топ ${m.effortPercentile} %</span></td>`);
     H.push(`<td class="num">${m.taskCount}</td>`);
     H.push(`<td class="num">${fmtInt(m.medActions)}</td>`);
     H.push(`<td class="num">${fmtInt(m.p90Actions)}</td>`);
@@ -1346,7 +1379,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   H.push('<section><h2>Как читать цифры</h2><ul class="notes">');
   const notes = [
     ['Основа', 'все цифры <em>наблюдательные</em>: реальные сессии одного проекта, без контролируемых прогонов одной задачи.'],
-    ['Effort Index', `\`100·a/(a+K)\` по <strong>действиям на задачу</strong>, где задача — это сессия-родитель с субагентами, а действия = вызовы инструментов + шаги. Устойчивая кривая держит число сравнимым между прогонами; \`--effort-k\` меняет середину шкалы.`],
+    ['Effort Index', `\`100·a/(a+K)\` по <strong>действиям на задачу</strong>, где задача — это сессия-родитель с субагентами, а действия = вызовы инструментов + шаги. Кривая абсолютная (\`K = ${r.effort.referenceK}\` по умолчанию); \`--effort-k\` меняет середину шкалы. <strong>Уровни</strong> — квартили позиции модели в отчёте, рядом — число перцентиля.`],
     ['Время', 'сумма длительностей ходов модели (`created → completed` по ответам ассистента), то есть время на выдачу ответа, а не календарный интервал сессии.'],
     ['Простои', `ходы длиннее ${r.spanCapMinutes} мин отбрасываются как простой (сон, зависшая локация); увеличьте через \`--span-cap\`.`],
     ['Ошибки', 'вызовы инструментов со статусом `error`, доля от всех вызовов; `running` отдельно учитывается как «незавершённые».'],
@@ -1421,7 +1454,7 @@ function renderControlledMarkdown(r) {
 
   L.push('## Effort Index — сравнение на одной задаче');
   L.push('');
-  L.push(`Одно число на модель: **${r.effort.unit}**, шкала \`100·a/(a+${r.effort.referenceK})\`, уровни ${BAND_LIST}.`);
+  L.push(`Одно число на модель: **${r.effort.unit}**, шкала \`100·a/(a+${r.effort.referenceK})\`, уровни — квартили позиции в отчёте (${BAND_LIST}), рядом — перцентиль.`);
   L.push(`Валидных прогонов: **${fmtInt(r.effort.runsInScope)}** · медиана **${fmtInt(r.effort.medianActions)}** действий на прогон · p90 **${fmtInt(r.effort.p90Actions)}**.`);
   L.push('');
   L.push('| модель | Effort | | уровень | прогонов | медиана действий/прогон | p90 | ошибки % |');
@@ -1432,7 +1465,7 @@ function renderControlledMarkdown(r) {
       continue;
     }
     const thin = m.validRunCount > 0 && m.validRunCount < 3 ? '*' : '';
-    L.push(`| \`${m.key}\`${thin} | **${m.effortIndex}** | \`${bar(m.effortIndex)}\` | ${BAND_LABEL[m.effortBand]} | ` +
+    L.push(`| \`${m.key}\`${thin} | **${m.effortIndex}** | \`${bar(m.effortIndex)}\` | ${bandCell(m)} | ` +
       `${m.validRunCount} | ${fmtInt(m.medActions)} | ${fmtInt(m.p90Actions)} | ${pct(m.tools.failed, m.tools.total).toFixed(1)}% |`);
   }
   L.push('');
@@ -1467,7 +1500,7 @@ function renderControlledMarkdown(r) {
   L.push('## Как читать цифры');
   L.push('');
   L.push('- **Основа** — цифры **контролируемые**: одна задача, один ref, чистый worktree на каждый прогон.');
-  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на прогон**, где действия = вызовы инструментов + шаги, включая субагентов прогона.');
+  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на прогон**, где действия = вызовы инструментов + шаги, включая субагентов прогона. `K = ${r.effort.referenceK}` по умолчанию; **уровни** — квартили позиции модели в отчёте (Слабый / Умеренный / Тяжёлый / Очень тяжёлый), рядом — число перцентиля.');
   L.push('- **Прогон** — однократное исполнение задачи одной моделью; повторные прогоны одной модели агрегируются (медиана действий, суммы).');
   L.push('- **Провалы** — `failed`/`incomplete`/`cancelled` прогоны перечислены и не подменяют валидные; модель без валидных прогонов — «нет данных».');
   L.push('- **Время** — активные интервалы ответов модели; ходы длиннее `--span-cap` отбрасываются как простой.');
@@ -1530,9 +1563,9 @@ th{font-size:11px;text-transform:uppercase;letter-spacing:.03em;color:var(--mute
 .tablewrap{overflow-x:auto}
 .bar{display:inline-block;width:120px;height:10px;background:#e9edf2;border-radius:5px;overflow:hidden;vertical-align:middle}
 .bar i{display:block;height:100%;background:var(--blue)}
-.bar.light i{background:var(--green)}.bar.moderate i{background:var(--blue)}.bar.heavy i{background:var(--amber)}.bar.veryheavy i{background:var(--red)}
+.bar.light i{background:var(--green)}.bar.moderate i{background:var(--blue)}.bar.heavy i{background:var(--amber)}.bar.veryheavy i{background:var(--red)}.bar.band-neutral i{background:var(--muted)}
 .pill{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 9px}
-.pill.light{background:#e4f6ee;color:var(--green)}.pill.moderate{background:#e8f0fe;color:var(--blue)}.pill.heavy{background:#fdeedd;color:var(--amber)}.pill.veryheavy{background:#fdecea;color:var(--red)}
+.pill.light{background:#e4f6ee;color:var(--green)}.pill.moderate{background:#e8f0fe;color:var(--blue)}.pill.heavy{background:#fdeedd;color:var(--amber)}.pill.veryheavy{background:#fdecea;color:var(--red)}.pill.band-neutral{background:#eef2f7;color:var(--muted)}
 .note,.muted{color:var(--muted);font-size:13px}
 ul.notes{margin:6px 0;padding-left:20px}
 ul.notes li{margin:5px 0}
@@ -1558,7 +1591,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   }
 
   H.push('<section><h2>Effort Index — сравнение на одной задаче</h2>');
-  H.push(`<p>Одно число на модель: <strong>${e(r.effort.unit)}</strong>, шкала <code>100·a/(a+${r.effort.referenceK})</code>, уровни ${BAND_LIST}.</p>`);
+  H.push(`<p>Одно число на модель: <strong>${e(r.effort.unit)}</strong>, шкала <code>100·a/(a+${r.effort.referenceK})</code>, уровни — квартили позиции в отчёте (${BAND_LIST}), рядом — перцентиль.</p>`);
   H.push(`<p class="muted">Валидных прогонов: <strong>${fmtInt(r.effort.runsInScope)}</strong> · медиана <strong>${fmtInt(r.effort.medianActions)}</strong> · p90 <strong>${fmtInt(r.effort.p90Actions)}</strong>.</p>`);
   H.push('<div class="tablewrap"><table><thead><tr><th>модель</th><th class="num">Effort</th><th>шкала</th><th>уровень</th><th class="num">прогонов</th><th class="num">медиана действий/прогон</th><th class="num">p90</th><th class="num">ошибки %</th></tr></thead><tbody>');
   for (const m of r.modelsByEffort) {
@@ -1570,8 +1603,8 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     H.push('<tr>');
     H.push(`<td><code>${e(m.key)}</code>${thin}</td>`);
     H.push(`<td class="num"><strong>${m.effortIndex}</strong></td>`);
-    H.push(`<td><span class="bar ${m.effortBand}"><i style="width:${Math.max(0, Math.min(100, m.effortIndex))}%"></i></span></td>`);
-    H.push(`<td><span class="pill ${m.effortBand}">${e(BAND_LABEL[m.effortBand])}</span></td>`);
+    H.push(`<td><span class="bar ${m.effortBand || 'band-neutral'}"><i style="width:${Math.max(0, Math.min(100, m.effortIndex))}%"></i></span></td>`);
+    H.push(`<td><span class="pill ${m.effortBand || 'band-neutral'}">${m.effortBand ? e(BAND_LABEL[m.effortBand]) : '—'} · топ ${m.effortPercentile} %</span></td>`);
     H.push(`<td class="num">${m.validRunCount}</td>`);
     H.push(`<td class="num">${fmtInt(m.medActions)}</td>`);
     H.push(`<td class="num">${fmtInt(m.p90Actions)}</td>`);
@@ -1604,7 +1637,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   H.push('<section><h2>Как читать цифры</h2><ul class="notes">');
   const notes = [
     ['Основа', 'цифры <em>контролируемые</em>: одна задача, один ref, чистый worktree на прогон.'],
-    ['Effort Index', 'по <strong>действиям на прогон</strong> (вызовы + шаги, включая субагентов).'],
+    ['Effort Index', `по <strong>действиям на прогон</strong> (вызовы + шаги, включая субагентов). \`K = ${r.effort.referenceK}\` по умолчанию; уровни — квартили позиции модели в отчёте, рядом — число перцентиля.`],
     ['Прогон', 'однократное исполнение задачи одной моделью; повторы агрегируются.'],
     ['Провалы', 'failed/incomplete/cancelled перечислены; модель без валидных прогонов — «нет данных».'],
     ['Только чтение', 'при отчёте база открывается readOnly + query_only; сессии создаёт OpenCode.'],
@@ -1729,7 +1762,8 @@ export {
   bucketOf,
   quantile,
   effortIndex,
-  bandKey,
+  assignBands,
+  bandFromPercentile,
   fmtDuration,
   fmtInt,
   fmtDate,

@@ -24,7 +24,7 @@ export function defaultOpts(overrides = {}) {
     format: 'md',
     top: 12,
     spanCap: 10,
-    effortK: 40,
+    effortK: 42,
     stdout: false,
     help: false,
     ...overrides,

@@ -5,6 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runCli } from './helpers/run-cli.mjs';
 import { writeFixture } from './helpers/fixture.mjs';
+import { parseArgs } from '../effort-meter.mjs';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -170,4 +171,15 @@ test('003: --help описывает контролируемые прогоны
   assert.match(r.stdout, /run/);
   assert.match(r.stdout, /--opencode <path>/);
   assert.match(r.stdout, /контролируемая/);
+});
+
+test('004/US1: дефолт K равен 42, --effort-k переопределяет', () => {
+  assert.equal(parseArgs([]).effortK, 42);
+  assert.equal(parseArgs(['--effort-k', '100']).effortK, 100);
+});
+
+test('004/US1: --help называет дефолт K=42', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /по умолчанию: 42/);
 });
