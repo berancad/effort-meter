@@ -41,6 +41,23 @@
 `.opencode/commands/effort.md`; её shell-блок выполняется вне потока разрешений
 инструментов, поэтому аргументы должны быть доверенными.
 
+### Глобальная установка
+
+Чтобы `/effort` работал из любого проекта, есть копия команды в глобальном каталоге
+OpenCode — `~/.config/opencode/commands/effort.md`. Она отличается только вызовом ядра
+по абсолютному пути (`"$HOME/Documents/effort-meter/effort-meter.mjs"`), потому что
+shell-блок выполняется в каталоге активного проекта.
+
+```bash
+mkdir -p ~/.config/opencode/commands
+sed 's#\./effort-meter\.mjs#"$HOME/Documents/effort-meter/effort-meter.mjs"#g' \
+  .opencode/commands/effort.md > ~/.config/opencode/commands/effort.md
+```
+
+Проектная команда имеет приоритет над глобальной, поэтому в этом репозитории `/effort`
+использует локальный путь к ядру. Отчёты по чужим проектам пишутся в
+`<проект>/reports/` — как и при прямом запуске CLI оттуда.
+
 ## Тесты
 
 ```bash
