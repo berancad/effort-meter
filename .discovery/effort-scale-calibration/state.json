@@ -1,0 +1,1107 @@
+{
+  "version": 3,
+  "revision": 5,
+  "project": "effort-scale-calibration",
+  "title": "Effort scale calibration",
+  "summary": "Discovery of the Effort Index scale calibration for effort-meter, reusing the parent general+evaluation classification. Confirmed: keep an absolute curve with default K=42, define the four effect levels as within-report quartiles shown with an explicit percentile number, and keep the 0-100 index as the headline always next to failed %. Analysis shows K never changes the model ranking, K=42 matches the pooled local median (44), and the remaining limits are small-sample instability and the observational task-mix confound.",
+  "profiles": [
+    {
+      "product": "general",
+      "tags": [
+        "repeatable-quality"
+      ],
+      "overlays": [
+        "evaluation"
+      ],
+      "dimensions": [
+        {
+          "id": "purpose",
+          "question": "What outcome should the product achieve, and for whom?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "scope",
+          "question": "What work belongs inside the product's scope, and where are its boundaries?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "stakeholders",
+          "question": "Who uses, approves, or is affected by this product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "success",
+          "question": "What observable result would tell stakeholders that the product works?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "constraints",
+          "question": "What limits, dependencies, or obligations shape the product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "evaluation-cases",
+          "question": "Which representative cases should demonstrate success, failure, and recovery?",
+          "required": true,
+          "source": "evaluation"
+        },
+        {
+          "id": "acceptance-owner",
+          "question": "Who reviews the results, and what evidence is sufficient for acceptance?",
+          "required": true,
+          "source": "evaluation"
+        }
+      ],
+      "secondary_products": [],
+      "absent_tags": [],
+      "unresolved_overlays": [
+        {
+          "id": "security",
+          "unresolved_tags": [
+            "external-actions",
+            "sensitive-data"
+          ]
+        }
+      ],
+      "unresolved_dimensions": [
+        {
+          "id": "authority",
+          "question": "Which actions require approval, and who can grant it?",
+          "required": true,
+          "source": "security",
+          "unresolved_tags": [
+            "external-actions",
+            "sensitive-data"
+          ]
+        },
+        {
+          "id": "information-handling",
+          "question": "What information may be accessed, retained, or shared, and by whom?",
+          "required": true,
+          "source": "security",
+          "unresolved_tags": [
+            "external-actions",
+            "sensitive-data"
+          ]
+        }
+      ],
+      "inapplicable_overlays": [
+        "accessibility"
+      ],
+      "inapplicable_dimensions": [
+        {
+          "id": "accessible-task-completion",
+          "question": "Which task encounters an access barrier, what alternative lets the person complete it, and who has tried it?",
+          "required": false,
+          "source": "accessibility"
+        }
+      ],
+      "template_versions": {
+        "general": 1,
+        "accessibility": 1,
+        "evaluation": 1,
+        "security": 1
+      },
+      "readiness_criteria": [
+        {
+          "criterion": {
+            "id": "baseline-review",
+            "description": "The stakeholder reviews the discovery baseline and its supporting evidence.",
+            "kind": "review",
+            "role": "stakeholder",
+            "on_failure": "block"
+          },
+          "source": "general",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "evaluation-plan-review",
+            "description": "The acceptance owner reviews the proposed evaluation cases.",
+            "kind": "review",
+            "role": "acceptance-owner",
+            "on_failure": "block"
+          },
+          "source": "evaluation",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "information-handling-approval",
+            "description": "The designated authority approves the proposed handling of information and external actions.",
+            "kind": "approval",
+            "role": "handling-authority",
+            "on_failure": "block"
+          },
+          "source": "security",
+          "unresolved_tags": [
+            "external-actions",
+            "sensitive-data"
+          ],
+          "applicability": "unresolved"
+        }
+      ],
+      "confirmed_by": [
+        "answer-classification-inherited"
+      ]
+    },
+    {
+      "product": "general",
+      "tags": [
+        "repeatable-quality"
+      ],
+      "overlays": [
+        "evaluation"
+      ],
+      "dimensions": [
+        {
+          "id": "purpose",
+          "question": "What outcome should the product achieve, and for whom?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "scope",
+          "question": "What work belongs inside the product's scope, and where are its boundaries?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "stakeholders",
+          "question": "Who uses, approves, or is affected by this product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "success",
+          "question": "What observable result would tell stakeholders that the product works?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "constraints",
+          "question": "What limits, dependencies, or obligations shape the product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "evaluation-cases",
+          "question": "Which representative cases should demonstrate success, failure, and recovery?",
+          "required": true,
+          "source": "evaluation"
+        },
+        {
+          "id": "acceptance-owner",
+          "question": "Who reviews the results, and what evidence is sufficient for acceptance?",
+          "required": true,
+          "source": "evaluation"
+        }
+      ],
+      "secondary_products": [],
+      "absent_tags": [
+        "access-barriers",
+        "cross-team-handoff",
+        "delegated-signature",
+        "external-actions",
+        "facility-approval",
+        "material-legal-issue",
+        "sensitive-data",
+        "structural-work"
+      ],
+      "unresolved_overlays": [],
+      "unresolved_dimensions": [],
+      "inapplicable_overlays": [
+        "accessibility",
+        "security"
+      ],
+      "inapplicable_dimensions": [
+        {
+          "id": "accessible-task-completion",
+          "question": "Which task encounters an access barrier, what alternative lets the person complete it, and who has tried it?",
+          "required": false,
+          "source": "accessibility"
+        },
+        {
+          "id": "authority",
+          "question": "Which actions require approval, and who can grant it?",
+          "required": true,
+          "source": "security"
+        },
+        {
+          "id": "information-handling",
+          "question": "What information may be accessed, retained, or shared, and by whom?",
+          "required": true,
+          "source": "security"
+        }
+      ],
+      "template_versions": {
+        "general": 1,
+        "accessibility": 1,
+        "evaluation": 1,
+        "security": 1
+      },
+      "readiness_criteria": [
+        {
+          "criterion": {
+            "id": "baseline-review",
+            "description": "The stakeholder reviews the discovery baseline and its supporting evidence.",
+            "kind": "review",
+            "role": "stakeholder",
+            "on_failure": "block"
+          },
+          "source": "general",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "evaluation-plan-review",
+            "description": "The acceptance owner reviews the proposed evaluation cases.",
+            "kind": "review",
+            "role": "acceptance-owner",
+            "on_failure": "block"
+          },
+          "source": "evaluation",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "information-handling-approval",
+            "description": "The designated authority approves the proposed handling of information and external actions.",
+            "kind": "approval",
+            "role": "handling-authority",
+            "on_failure": "block"
+          },
+          "source": "security",
+          "unresolved_tags": [],
+          "applicability": "inapplicable"
+        }
+      ],
+      "confirmed_by": [
+        "answer-classification-inherited"
+      ]
+    }
+  ],
+  "records": [
+    {
+      "id": "brief-effort-scale-calibration",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [],
+      "text": "Stakeholder asked to run a discovery on calibrating the effort scale of the effort-meter report and asked for analysis because they cannot yet decide. They questioned whether the curve midpoint K=40 is right and suggested K=50 as a way to make the scale span 0-100.",
+      "refs": [],
+      "source": "stakeholder message in this OpenCode session, 2026-12-05"
+    },
+    {
+      "id": "evidence-parent-classification",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "purpose"
+      ],
+      "text": "The model-effort-comparison discovery already confirmed the product as general with the evaluation overlay (repeatable-quality) and recorded decision-classification-general.",
+      "refs": [],
+      "source": ".discovery/model-effort-comparison/baseline.md, decision-classification-general"
+    },
+    {
+      "id": "answer-classification-inherited",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "purpose"
+      ],
+      "text": "The stakeholder confirmed the product classification as general with the repeatable-quality tag and the evaluation overlay, inherited from model-effort-comparison.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-05"
+    },
+    {
+      "id": "answer-scale-goal-undecided",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "success",
+        "purpose"
+      ],
+      "text": "The stakeholder could not choose what the Effort Index should serve first, absolute cross-run/cross-project comparability or within-report discrimination, and asked for more analysis.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-05"
+    },
+    {
+      "id": "answer-scale-shape-undecided",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "The stakeholder could not choose whether to keep the 0-100 index as the headline and deferred it until the meaning of the scale is clear.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-05"
+    },
+    {
+      "id": "evidence-analysis-k-invariance",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "The curve 100*a/(a+K) is strictly increasing in a, so changing K (tested 20/40/100/400) never changes the order of models; K only moves the displayed number and the band boundaries.",
+      "refs": [],
+      "source": "analysis of reports/effort-meter-2026-12-03.json, /tmp/em-ask.json, /tmp/em-superpowers-vibe.json, 2026-12-05"
+    },
+    {
+      "id": "evidence-analysis-bootstrap",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "evaluation-cases",
+        "success"
+      ],
+      "text": "Bootstrapping the median (4000 resamples) shows the index is stable only for models with many tasks: a 28-task model varies about +/-8 points, while 1-5 task models vary up to +/-18-34 points. Cross-run comparability is limited by sample size, not by K.",
+      "refs": [],
+      "source": "bootstrap analysis of the same three JSON reports, 2026-12-05"
+    },
+    {
+      "id": "evidence-analysis-bands",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "Level bands clump under the fixed 25/50/75 boundaries: in project ask at K=40 the 10 models occupy only 3 of 4 levels (5 Heavy, 2 Moderate, 3 Weak); a within-report percentile scheme uses all 4 (3 Very heavy, 2 Heavy, 3 Moderate, 2 Weak).",
+      "refs": [],
+      "source": "analysis of /tmp/em-ask.json, 2026-12-05"
+    },
+    {
+      "id": "evidence-analysis-cross-project",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "evaluation-cases",
+        "scope"
+      ],
+      "text": "With an absolute K=40 the project medians 24/42/171 map to 38/51/81 and keep a real cross-project difference; with a per-project K they all read 50 and that difference disappears.",
+      "refs": [],
+      "source": "analysis of the three JSON reports, 2026-12-05"
+    },
+    {
+      "id": "evidence-observational-confound",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "constraints",
+        "evaluation-cases"
+      ],
+      "text": "In observational data each model ran a different set of tasks, so its median actions reflect task difficulty as well as the model; the index ranks workload received, not model efficiency per task.",
+      "refs": [],
+      "source": ".discovery/model-effort-comparison/baseline.md decision-scope-metrics and finding-absolute-vs-relative analysis, 2026-12-05"
+    },
+    {
+      "id": "decision-classification-inherited",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "purpose"
+      ],
+      "text": "Classify the effort-scale-calibration discovery as general with the repeatable-quality tag (evaluation overlay), inherited from model-effort-comparison.",
+      "refs": [
+        "answer-classification-inherited",
+        "evidence-parent-classification"
+      ]
+    },
+    {
+      "id": "preference-undecided-analysis",
+      "kind": "preference",
+      "status": "recorded",
+      "dimensions": [
+        "purpose"
+      ],
+      "text": "Stakeholder is undecided and explicitly wants an analysis of alternatives before committing to a calibration.",
+      "refs": [
+        "brief-effort-scale-calibration"
+      ]
+    },
+    {
+      "id": "q-classification",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [],
+      "text": "Confirm the product classification as general with the repeatable-quality tag (evaluation overlay), inherited from model-effort-comparison, or change it?",
+      "refs": [
+        "answer-classification-inherited"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Inherited the parent classification: general + repeatable-quality (evaluation overlay)."
+    },
+    {
+      "id": "q-scale-goal",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [
+        "success",
+        "purpose"
+      ],
+      "text": "What should the Effort Index serve: preserving a real absolute difference between projects (fixed K) or making every project's typical task read the same (per-project K)?",
+      "refs": [
+        "evidence-analysis-cross-project"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Keep the scale absolute (fixed K) to preserve cross-project comparability."
+    },
+    {
+      "id": "q-bands",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "How should the effect levels (Weak/Moderate/Heavy/Very heavy) be defined: keep fixed 25/50/75 boundaries, make them within-report percentiles, or drop the levels?",
+      "refs": [
+        "evidence-analysis-bands"
+      ],
+      "blocking": true,
+      "depends_on": [],
+      "resolution": "Use within-report percentile levels instead of fixed 25/50/75 boundaries."
+    },
+    {
+      "id": "q-scale-shape",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "Keep a saturated 0-100 index as the headline, or report raw actions per task with a percentile band and drop the single number?",
+      "refs": [
+        "evidence-observed-distribution",
+        "evidence-code-curve"
+      ],
+      "blocking": true,
+      "depends_on": [
+        "q-scale-goal"
+      ],
+      "resolution": "Keep the 0-100 Effort Index as the headline number."
+    },
+    {
+      "id": "q-calibration-population",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [
+        "evaluation-cases",
+        "scope"
+      ],
+      "text": "Which population should the scale be calibrated against: this project's sessions, the owner's other projects too, or controlled runs of one task?",
+      "refs": [
+        "evidence-observational-confound",
+        "evidence-analysis-bootstrap"
+      ],
+      "blocking": true,
+      "depends_on": [
+        "q-scale-goal"
+      ],
+      "resolution": "With an absolute K and per-report percentile levels, the calibration population matters only for the default-K anchor, tracked by q-default-k."
+    },
+    {
+      "id": "evidence-code-curve",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "Effort Index = round(100*a/(a+K)); a = median actions per task; actions = tool calls + assistant steps, with subagent sessions rolled into the parent task; K defaults to 40 and is overridable by --effort-k. The 100 is an asymptote (never reached); K is the value of a at which the index equals exactly 50.",
+      "refs": [],
+      "source": "effort-meter.mjs lines 169-174, 503, 511-523 (2026-12-05)"
+    },
+    {
+      "id": "evidence-code-bands",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "Level bands are hard-coded: index <25 Weak, <50 Moderate, <75 Heavy, else Very heavy.",
+      "refs": [],
+      "source": "effort-meter.mjs lines 155-158 (2026-12-05)"
+    },
+    {
+      "id": "evidence-spec-provenance",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "constraints"
+      ],
+      "text": "The spec carries K=40 and the 25/50/75 bands forward from the prototype and records no empirical derivation; only the validation rule (K>0) is specified. The research note says to keep the current implementation.",
+      "refs": [],
+      "source": "specs/001-effort-meter-cli/research.md, data-model.md, contracts/cli.md"
+    },
+    {
+      "id": "evidence-observed-distribution",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "evaluation-cases",
+        "constraints"
+      ],
+      "text": "Median actions per task by project: ask 42 (p90 458, 49 tasks), superpowers-vibe 24 (p90 1366, 5 tasks), effort-meter 171 (p90 277, 4 tasks). Within a project the distribution is strongly right-skewed and medians differ ~7x across projects.",
+      "refs": [],
+      "source": "reports/ask-2026-12-03.md, reports/superpowers-vibe-2026-12-03.md, reports/effort-meter-2026-12-03.json and 2026-12-05 JSON runs"
+    },
+    {
+      "id": "evidence-constitution-scale",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "constraints"
+      ],
+      "text": "The constitution requires the Effort Index (0-100, per task) to always be published together with failed %, fixes the unit of comparison as a task, and requires that any change to the formula, K, or defaults be accompanied by updates to the 'How to read the numbers' section and the README.",
+      "refs": [],
+      "source": ".specify/memory/constitution.md, principle II and workflow section (v1.1.0, 2026-12-05)"
+    },
+    {
+      "id": "evidence-analysis-pooled",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "evaluation-cases",
+        "constraints"
+      ],
+      "text": "Pooling 58 tasks across the three local projects (ask, superpowers-vibe, effort-meter) gives a median of 44 actions per task, so K=40 places a typical task near index 50 even though the spec never derived it.",
+      "refs": [],
+      "source": "pooled analysis of reports/effort-meter-2026-12-03.json, /tmp/em-ask.json, /tmp/em-superpowers-vibe.json, 2026-12-05"
+    },
+    {
+      "id": "answer-goal-absolute",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "success",
+        "purpose"
+      ],
+      "text": "The stakeholder chose to keep the effort scale absolute: one number means the same workload in every project and run, preserving the real cross-project difference.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-05"
+    },
+    {
+      "id": "answer-bands-percentile",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "The stakeholder chose to define the four effect levels as within-report percentiles so all four levels are used and the label expresses relative position.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-05"
+    },
+    {
+      "id": "answer-headline-index",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "The stakeholder chose to keep the 0-100 Effort Index as the headline number.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-05"
+    },
+    {
+      "id": "decision-scale-absolute",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "success",
+        "purpose"
+      ],
+      "text": "Keep the Effort Index absolute: a fixed K, the same number meaning the same actions-per-task workload across projects and runs, preserving real cross-project differences.",
+      "refs": [
+        "answer-goal-absolute",
+        "evidence-analysis-cross-project"
+      ]
+    },
+    {
+      "id": "decision-bands-percentile",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "Define the four effect levels as within-report percentiles (relative position among the models in the report), not fixed 25/50/75 index boundaries.",
+      "refs": [
+        "answer-bands-percentile",
+        "evidence-analysis-bands"
+      ]
+    },
+    {
+      "id": "decision-headline-index",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "scope"
+      ],
+      "text": "Keep the 0-100 Effort Index as the headline number of the report, always next to failed % (constitution II).",
+      "refs": [
+        "answer-headline-index",
+        "evidence-constitution-scale"
+      ]
+    },
+    {
+      "id": "q-default-k",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [
+        "scope",
+        "constraints"
+      ],
+      "text": "For the absolute curve, keep K=40 (anchored to the pooled median 44) as the documented default, or pick another constant?",
+      "refs": [
+        "evidence-analysis-pooled"
+      ],
+      "blocking": false,
+      "depends_on": [],
+      "resolution": "Move the default K to 42."
+    },
+    {
+      "id": "q-band-def",
+      "kind": "question",
+      "status": "resolved",
+      "dimensions": [
+        "scope",
+        "acceptance-owner"
+      ],
+      "text": "How should within-report percentile levels be defined and bounded (quartile ranks over models, ties, and single-model or all-equal reports)?",
+      "refs": [
+        "answer-bands-percentile",
+        "evidence-analysis-bands"
+      ],
+      "blocking": false,
+      "depends_on": [],
+      "resolution": "Within-report quartiles plus an explicit percentile number, with ties sharing a band and labels suppressed below four models."
+    },
+    {
+      "id": "answer-default-k",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "constraints"
+      ],
+      "text": "The stakeholder chose to move the default K to 42.",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05"
+    },
+    {
+      "id": "answer-band-def",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "scope",
+        "acceptance-owner"
+      ],
+      "text": "The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 25%).",
+      "refs": [],
+      "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05"
+    },
+    {
+      "id": "decision-default-k",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "constraints",
+        "scope"
+      ],
+      "text": "Set the default curve constant to K=42 for the absolute Effort Index; keep --effort-k overridable.",
+      "refs": [
+        "answer-default-k",
+        "evidence-analysis-pooled"
+      ]
+    },
+    {
+      "id": "decision-band-def",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "scope",
+        "acceptance-owner"
+      ],
+      "text": "Effect levels are within-report quartiles of model medians, always shown with the explicit percentile number; equal medians share a band, and with fewer than four models the labels are suppressed and only the percentile number is shown.",
+      "refs": [
+        "answer-band-def",
+        "evidence-analysis-bands"
+      ]
+    },
+    {
+      "id": "evidence-parent-answers",
+      "kind": "evidence",
+      "status": "recorded",
+      "dimensions": [
+        "stakeholders",
+        "success",
+        "evaluation-cases",
+        "acceptance-owner"
+      ],
+      "text": "The parent model-effort-comparison discovery already confirmed: the owner consumes and accepts the benchmark (stakeholders, acceptance-owner); success is that the report helps choose a model to use for a task (success); the representative case is existing sessions of one project (evaluation-cases). All catalog tags except repeatable-quality were confirmed absent.",
+      "refs": [],
+      "source": ".discovery/model-effort-comparison/baseline.md, decisions decision-stakeholder-audience, decision-success-outcome, decision-evaluation-cases, decision-acceptance-owner"
+    },
+    {
+      "id": "decision-stakeholders-inherited",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "stakeholders"
+      ],
+      "text": "The owner consumes and accepts the effort report, inherited from the parent discovery.",
+      "refs": [
+        "evidence-parent-answers"
+      ]
+    },
+    {
+      "id": "decision-success-inherited",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "success"
+      ],
+      "text": "The report succeeds when the owner can use it to choose which model to run for a task, inherited from the parent discovery.",
+      "refs": [
+        "evidence-parent-answers"
+      ]
+    },
+    {
+      "id": "decision-evaluation-cases-inherited",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "evaluation-cases"
+      ],
+      "text": "The representative case is existing sessions of one project, inherited from the parent discovery.",
+      "refs": [
+        "evidence-parent-answers"
+      ]
+    },
+    {
+      "id": "decision-acceptance-owner-inherited",
+      "kind": "decision",
+      "status": "confirmed",
+      "dimensions": [
+        "acceptance-owner"
+      ],
+      "text": "The owner reviews the report and accepts it as good enough, inherited from the parent discovery.",
+      "refs": [
+        "evidence-parent-answers"
+      ]
+    }
+  ],
+  "frontier": [],
+  "discovery": {
+    "claims": [
+      {
+        "id": "claim-calibration-intent",
+        "section": "intent",
+        "material": true,
+        "text": "The Effort Index scale should be calibrated so its number and level, shown next to failed %, are meaningful enough to support the model-choice decision without misleading across projects or runs.",
+        "finding_ids": [
+          "finding-k-is-midpoint",
+          "finding-ranking-k-invariant",
+          "finding-bands-clump"
+        ]
+      }
+    ],
+    "findings": [
+      {
+        "id": "finding-k-is-midpoint",
+        "assessment": "supported",
+        "text": "K is not the ceiling of the scale: for any K the index spans 0 up to, but never reaching, 100. K is the actions-per-task value that maps to index 50, so raising K from 40 to 50 moves the midpoint, not the range.",
+        "rationale": "The curve 100*a/(a+K) is asymptotic to 100; a=K yields 50 by construction.",
+        "evidence_ids": [
+          "evidence-code-curve"
+        ]
+      },
+      {
+        "id": "finding-ranking-k-invariant",
+        "assessment": "supported",
+        "text": "Changing K never reorders the models, because the curve is strictly increasing; K affects only the displayed number and the band labels.",
+        "rationale": "Verified on three projects with K in {20,40,100,400}: the model order is identical in every case.",
+        "evidence_ids": [
+          "evidence-analysis-k-invariance"
+        ]
+      },
+      {
+        "id": "finding-miscalibrated",
+        "assessment": "supported",
+        "text": "With K=40 the observed project medians (24 to 171 actions per task) mostly land in Heavy or above, so the level bands cluster and a 10-action difference moves the index by only a few points.",
+        "rationale": "median 44 -> 52 and median 102 -> 72 under K=40; both are Heavy or above.",
+        "evidence_ids": [
+          "evidence-observed-distribution",
+          "evidence-code-bands",
+          "evidence-code-curve"
+        ]
+      },
+      {
+        "id": "finding-bands-clump",
+        "assessment": "supported",
+        "text": "Fixed 25/50/75 boundaries leave the four levels unevenly used: the 10 models of project ask occupy only 3 levels, while a within-report percentile scheme occupies all 4.",
+        "rationale": "Band counts computed for project ask under K=40 versus percentile.",
+        "evidence_ids": [
+          "evidence-analysis-bands"
+        ]
+      },
+      {
+        "id": "finding-median-noise",
+        "assessment": "supported",
+        "text": "The index is statistically stable only for models with many tasks; small-task models swing widely, which limits cross-run comparison regardless of K.",
+        "rationale": "Bootstrap 90% intervals: +/-8 for 28 tasks, up to +/-34 for 1-5 tasks.",
+        "evidence_ids": [
+          "evidence-analysis-bootstrap"
+        ]
+      },
+      {
+        "id": "finding-absolute-preserves-difference",
+        "assessment": "supported",
+        "text": "A fixed absolute K preserves a real cross-project difference (medians 24/42/171 read 38/51/81), whereas a per-project K flattens every project to the same value (50).",
+        "rationale": "Index computed at K=40 versus K=project-median for the three projects.",
+        "evidence_ids": [
+          "evidence-analysis-cross-project",
+          "evidence-code-curve"
+        ]
+      },
+      {
+        "id": "finding-observational-confound",
+        "assessment": "supported",
+        "text": "In observational data each model ran a different task mix, so the median reflects workload received as much as model behavior; only controlled same-task runs separate the two.",
+        "rationale": "Parent scope decision notes tasks differ per model and controlled runs are a later phase.",
+        "evidence_ids": [
+          "evidence-observational-confound"
+        ]
+      },
+      {
+        "id": "finding-skew",
+        "assessment": "supported",
+        "text": "Actions per task are strongly right-skewed (p90 up to ~60x the median), so the mean is unstable while the median describes a typical short task and lets the tail dominate the raw totals.",
+        "rationale": "ask: median 44 vs p90 458; superpowers-vibe: median 24 vs p90 1366.",
+        "evidence_ids": [
+          "evidence-observed-distribution"
+        ]
+      },
+      {
+        "id": "finding-arbitrary-k",
+        "assessment": "supported",
+        "text": "K=40 has no documented empirical basis.",
+        "rationale": "The spec records no derivation for K or the bands.",
+        "evidence_ids": [
+          "evidence-spec-provenance"
+        ]
+      },
+      {
+        "id": "finding-k-anchored",
+        "assessment": "supported",
+        "text": "K=40 is empirically reasonable: the pooled median of 58 local tasks is 44, so a typical task reads near index 50.",
+        "rationale": "Pooled median across the three projects equals 44, close to the default K=40.",
+        "evidence_ids": [
+          "evidence-analysis-pooled"
+        ]
+      },
+      {
+        "id": "finding-classification-inherited",
+        "assessment": "supported",
+        "text": "The calibration is part of the same general product with the evaluation overlay (repeatable-quality); the parent classification applies.",
+        "rationale": "The stakeholder confirmed the inherited classification.",
+        "evidence_ids": [
+          "evidence-parent-classification",
+          "answer-classification-inherited"
+        ]
+      },
+      {
+        "id": "finding-stakeholders-owner",
+        "assessment": "supported",
+        "text": "The owner is both the consumer and the acceptance authority.",
+        "rationale": "Inherited from the parent discovery.",
+        "evidence_ids": [
+          "evidence-parent-answers"
+        ]
+      },
+      {
+        "id": "finding-success-model-choice",
+        "assessment": "supported",
+        "text": "Success is that the report helps the owner choose a model for a task.",
+        "rationale": "Inherited from the parent discovery.",
+        "evidence_ids": [
+          "evidence-parent-answers"
+        ]
+      },
+      {
+        "id": "finding-evaluation-case-sessions",
+        "assessment": "supported",
+        "text": "The representative case is existing sessions of one project.",
+        "rationale": "Inherited from the parent discovery.",
+        "evidence_ids": [
+          "evidence-parent-answers"
+        ]
+      },
+      {
+        "id": "finding-acceptance-owner",
+        "assessment": "supported",
+        "text": "The owner accepts the report as good enough.",
+        "rationale": "Inherited from the parent discovery.",
+        "evidence_ids": [
+          "evidence-parent-answers"
+        ]
+      }
+    ],
+    "decision_links": [
+      {
+        "id": "decision-scale-absolute",
+        "finding_ids": [
+          "finding-absolute-preserves-difference",
+          "finding-ranking-k-invariant"
+        ]
+      },
+      {
+        "id": "decision-bands-percentile",
+        "finding_ids": [
+          "finding-bands-clump"
+        ]
+      },
+      {
+        "id": "decision-headline-index",
+        "finding_ids": [
+          "finding-k-is-midpoint",
+          "finding-arbitrary-k"
+        ]
+      },
+      {
+        "id": "decision-default-k",
+        "finding_ids": [
+          "finding-k-anchored",
+          "finding-ranking-k-invariant"
+        ]
+      },
+      {
+        "id": "decision-band-def",
+        "finding_ids": [
+          "finding-bands-clump",
+          "finding-median-noise"
+        ]
+      },
+      {
+        "id": "decision-classification-inherited",
+        "finding_ids": [
+          "finding-classification-inherited"
+        ]
+      },
+      {
+        "id": "decision-stakeholders-inherited",
+        "finding_ids": [
+          "finding-stakeholders-owner"
+        ]
+      },
+      {
+        "id": "decision-success-inherited",
+        "finding_ids": [
+          "finding-success-model-choice"
+        ]
+      },
+      {
+        "id": "decision-evaluation-cases-inherited",
+        "finding_ids": [
+          "finding-evaluation-case-sessions"
+        ]
+      },
+      {
+        "id": "decision-acceptance-owner-inherited",
+        "finding_ids": [
+          "finding-acceptance-owner"
+        ]
+      }
+    ],
+    "requirements": [
+      {
+        "id": "req-absolute-headline",
+        "status": "active",
+        "decision_ids": [
+          "decision-scale-absolute",
+          "decision-default-k",
+          "decision-headline-index"
+        ],
+        "text": "The report headline Effort Index uses the absolute curve 100*a/(a+K) with default K=42, so the same number means the same actions-per-task workload across projects and runs, and it is always published next to failed %.",
+        "justification": "The scale decisions fix an absolute, cross-run-comparable headline index.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-default-k",
+            "outcome": "Running the report without --effort-k uses K=42; --help and README state this default.",
+            "method": "Run the CLI and inspect --help and the README."
+          },
+          {
+            "id": "ac-index-comparable",
+            "outcome": "The same median actions per task yields the same index in different projects.",
+            "method": "Compare two project reports."
+          },
+          {
+            "id": "ac-index-with-failed",
+            "outcome": "Every published Effort Index appears together with failed %.",
+            "method": "Inspect the report heading and tables."
+          }
+        ]
+      },
+      {
+        "id": "req-percentile-levels",
+        "status": "active",
+        "decision_ids": [
+          "decision-bands-percentile",
+          "decision-band-def"
+        ],
+        "text": "The four effect levels are within-report quartiles of the model medians and are always shown with an explicit percentile number.",
+        "justification": "Fixed 25/50/75 boundaries clump; percentile levels express relative position.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-quartile-levels",
+            "outcome": "In a report with four or more models the levels cover all four values by rank quartile.",
+            "conditions": "At least four models with distinct medians.",
+            "method": "Read the generated report."
+          },
+          {
+            "id": "ac-percentile-shown",
+            "outcome": "Each level label is accompanied by its percentile, e.g. Heavy - top 25%.",
+            "method": "Inspect the report tables."
+          },
+          {
+            "id": "ac-small-population",
+            "outcome": "With fewer than four models the level labels are suppressed and only the percentile number is shown.",
+            "conditions": "A report with one to three models.",
+            "method": "Read such a report."
+          }
+        ]
+      }
+    ],
+    "impacts": [],
+    "attestations": [
+      {
+        "id": "review-baseline-stakeholder",
+        "criterion_id": "baseline-review",
+        "subject": "6c7e2e84cab45c1cb7bbda3710b4d217ccfd6fb69c55746bbcc27e9c788ed6e1",
+        "outcome": "passed",
+        "actor": "andrey.berezin",
+        "role": "stakeholder",
+        "source": "stakeholder review of the baseline in this OpenCode session, 2026-12-05",
+        "rationale": "The stakeholder reviewed the discovery baseline and confirmed it reflects the intended calibration decisions."
+      },
+      {
+        "id": "review-evaluation-plan",
+        "criterion_id": "evaluation-plan-review",
+        "subject": "6c7e2e84cab45c1cb7bbda3710b4d217ccfd6fb69c55746bbcc27e9c788ed6e1",
+        "outcome": "passed",
+        "actor": "andrey.berezin",
+        "role": "acceptance-owner",
+        "source": "acceptance-owner review of the baseline in this OpenCode session, 2026-12-05",
+        "rationale": "The acceptance owner reviewed the evidence and acceptance criteria and accepted them as sufficient."
+      }
+    ],
+    "conditions": []
+  }
+}

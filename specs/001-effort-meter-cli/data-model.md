@@ -86,8 +86,9 @@
 | `taskActions[]` | действия задач, приписанных модели, по возрастанию |
 | `taskCount` | длина `taskActions` |
 | `medActions`, `p90Actions` | квантили `taskActions` (линейная интерполяция) |
-| `effortIndex` | `round(100·medActions/(medActions+K))`, `K = --effort-k` |
-| `effortBand` | `light` < 25 ≤ `moderate` < 50 ≤ `heavy` < 75 ≤ `veryheavy` |
+| `effortIndex` | `round(100·medActions/(medActions+K))`, `K = --effort-k` (по умолчанию 42, см. фичу 004) |
+| `effortBand` | квартиль перцентиля позиции модели среди моделей отчёта (`veryheavy` ≤ 25, `heavy` ≤ 50, `moderate` ≤ 75, иначе `light`); `null`, если моделей < 4 |
+| `effortPercentile` | перцентиль позиции модели в отчёте (0–100, «сверху»), публикуется рядом с `effortBand` |
 
 **Мало данных**: `taskCount < 3` → в отчёте пометка `*`, индекс ориентировочный.
 
