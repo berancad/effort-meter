@@ -18,6 +18,7 @@ node effort-meter.mjs [опции]
 | Опция | Алиас | Значение | По умолчанию | Валидация |
 |---|---|---|---|---|
 | `--project <dir>` | `-p` | корень проекта | текущий каталог | путь существует; иначе фолбэк-резолюция по каталогу |
+| `--scope <s>` | — | область: `project` \| `all` \| `day` \| `yesterday` \| `week` | `project` | одно из пяти; иначе код 2 (см. `specs/005-cross-project-period/`) |
 | `--db <file>` | — | путь к `opencode.db` | `~/.local/share/opencode/opencode.db` | файл существует; иначе код 2 |
 | `--since <when>` | — | нижняя граница | нет | epoch ms или `Date.parse`; иначе код 2 |
 | `--until <when>` | — | верхняя граница | нет | то же |
@@ -30,6 +31,10 @@ node effort-meter.mjs [опции]
 | `--help` | `-h` | справка | — | код 0, источник не читается |
 
 Неизвестная опция, пропущенное значение, `NaN`/`Infinity`, пустая строка в числовой опции → код 2.
+
+Несовместимые комбинации `--scope` (фича 005) тоже дают код 2: `--scope` пресета
+с `--since`/`--until` или с явным `--project`, а также `--scope` ≠ `project` с
+`--basis controlled`.
 
 ## Коды возврата
 
@@ -60,6 +65,7 @@ node effort-meter.mjs [опции]
 - `--format html` → `.html`;
 - `--format json` → `.json`.
 - `<проект>` — `slugify` имени проекта: нижний регистр, пробелы/спецсимволы → `-`.
+  При `--scope` ≠ `project` (фича 005) имя — `reports/<scope>-<YYYY-MM-DD>.<ext>`.
 - `<YYYY-MM-DD>` — локальная дата запуска (единственный недетерминированный элемент; тело отчёта от неё не зависит).
 - `--out` имеет приоритет; относительный путь считается от текущего каталога.
 - Существующий файл перезаписывается только если совпали проект, дата и формат; чужие файлы не трогаются.
@@ -79,6 +85,10 @@ node effort-meter.mjs [опции]
 
 # период и явный путь
 ./effort-meter.mjs --since 2026-11-01 --until 2026-12-01 --out /tmp/nov.md
+
+# все проекты и готовый период (--scope, фича 005) → reports/day-<дата>.md
+./effort-meter.mjs --scope day
+./effort-meter.mjs --scope week --format html
 
 # JSON для машинной обработки
 ./effort-meter.mjs --format json --out /tmp/effort.json
