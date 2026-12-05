@@ -4,7 +4,7 @@
 
 **Created**: 2026-12-03
 
-**Status**: Draft
+**Status**: Complete · завершено 2026-12-05
 
 **Input**: Пользователь: «переходи к реализации». База: `.discovery/model-effort-comparison/baseline.md` (revision 7) и существующий прототип `effort-meter.mjs`.
 
@@ -126,3 +126,23 @@
 - Записи разрешены только в `reports/` и в путь, явно указанный через `--out`.
 - «Действия» = вызовы инструментов + шаги; кривая Effort Index и `K` документированы в README и в разделе «Как читать цифры».
 - Требования `req-*` из `.discovery/model-effort-comparison/baseline.md` (revision 7) остаются источником истины; спека им не противоречит.
+
+## Завершение
+
+**Статус**: Complete · **Дата завершения**: 2026-12-05
+
+Все задачи `tasks.md` (T001–T027) выполнены; автотесты `node --test tests/` — 25/25 зелёные.
+
+Definition of Done (конституция, «Рабочий процесс») подтверждён на живой базе:
+
+| Пункт DoD | Проверка | Результат |
+|---|---|---|
+| `--help` и README актуальны | `./effort-meter.mjs --help` | опции с дефолтами и алиасами `-p`/`-o`/`-f` совпадают с README |
+| Отчёт строится во всех трёх форматах | `md`/`html`/`json` на проекте `effort-meter` | rc=0, файлы созданы |
+| Digest БД до/после совпадает | `shasum -a 256` до и после прогона | `ea08d631d846 → ea08d631d846 (без изменений)` |
+| Запуск без флагов и старые отчёты не ломаются | `./effort-meter.mjs` | rc=0, создан `reports/effort-meter-2026-12-05.md` |
+| Ошибка ввода | `./effort-meter.mjs --format pdf` | rc=2, диагностика в stderr |
+
+Соответствие baseline (revision 7): покрыты все `req-*` — `req-per-model-effort`, `req-comparison-basis`, `req-count-subagents-and-execute`, `req-read-only-source`, `req-support-model-choice`, `req-report-surface`.
+
+Отложено за границы этой фичи (конституция VII): TUI-команда `/effort` и контролируемые прогоны одной задачи.
