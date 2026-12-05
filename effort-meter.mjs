@@ -36,6 +36,10 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
   --task <file|name> Задача: файл .md или имя манифеста (для --basis controlled)
   --controls-dir <d> Каталог манифестов и рабочих пространств (по умолчанию: reports/controlled)
   --project <dir>    Корень проекта (по умолчанию: текущий каталог); алиас -p
+  --scope <s>        Область: project | all | day | yesterday | week (по умолчанию: project)
+                     project — один проект (--project); all — все проекты;
+                     day/yesterday/week — все проекты за текущие сутки / вчера /
+                     с начала недели (понедельник)
   --db <file>        Путь к opencode.db (по умолчанию: ~/.local/share/opencode/opencode.db)
   --since <when>     Только сессии не раньше времени (ISO-дата или epoch ms)
   --until <when>     Только сессии не позже времени (ISO-дата или epoch ms)
@@ -66,6 +70,10 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
 Источник: локальная opencode.db и её таблицы сессий/частей, только чтение.
 `;
 
+// Область выборки: один проект или все проекты. Пресеты периода всегда означают «все проекты».
+const SCOPE_VALUES = ['project', 'all', 'day', 'yesterday', 'week'];
+const PERIOD_SCOPES = ['day', 'yesterday', 'week'];
+
 function parseArgs(argv) {
   const intOption = (name, raw, min) => {
     const n = typeof raw === 'number' ? raw : Number(String(raw).trim());
@@ -86,6 +94,8 @@ function parseArgs(argv) {
   const opts = {
     mode: 'report',
     project: process.cwd(),
+    projectGiven: false,
+    scope: 'project',
     db: path.join(os.homedir(), '.local', 'share', 'opencode', 'opencode.db'),
     since: null,
     until: null,
@@ -116,7 +126,8 @@ function parseArgs(argv) {
     };
     if (a === 'run' || a === 'report') { opts.mode = a; continue; }
     switch (a) {
-      case '--project': case '-p': opts.project = next(); break;
+      case '--project': case '-p': opts.project = next(); opts.projectGiven = true; break;
+      case '--scope': opts.scope = next(); break;
       case '--db': opts.db = next(); break;
       case '--since': opts.since = parseWhen(next()); break;
       case '--until': opts.until = parseWhen(next()); break;
@@ -144,6 +155,14 @@ function parseArgs(argv) {
   }
   if (!['md', 'html', 'json'].includes(opts.format)) throw new Error(`Неподдерживаемый формат: ${opts.format}`);
   if (!['observational', 'controlled'].includes(opts.basis)) throw new Error(`Неизвестный базис: ${opts.basis} (ожидается observational|controlled)`);
+  if (!SCOPE_VALUES.includes(opts.scope)) throw new Error(`Неизвестная область: ${opts.scope} (ожидается ${SCOPE_VALUES.join('|')})`);
+  if (opts.scope !== 'project') {
+    if (opts.projectGiven) throw new Error(`--project несовместим со --scope ${opts.scope}: область — все проекты`);
+    if (opts.basis === 'controlled') throw new Error(`--scope ${opts.scope} применим только к наблюдательному отчёту`);
+  }
+  if (PERIOD_SCOPES.includes(opts.scope) && (opts.since != null || opts.until != null)) {
+    throw new Error(`--since/--until несовместимы со --scope ${opts.scope}: окно задаётся пресетом`);
+  }
   opts.top = intOption('--top', opts.top, 1);
   opts.spanCap = numOption('--span-cap', opts.spanCap, { min: 0 });
   opts.effortK = numOption('--effort-k', opts.effortK, { gt: 0 });
@@ -193,6 +212,26 @@ function bar(index, width = 10) {
 function fmtDate(ms) {
   if (!ms) return '—';
   return new Date(ms).toISOString().replace('T', ' ').slice(0, 16) + 'Z';
+}
+
+// Локальное время без зоны — для запрошенного окна (полуночь пресетов не должна уезжать в UTC).
+function fmtLocal(ms) {
+  if (ms == null) return '—';
+  const d = new Date(ms);
+  const p = (n) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}
+
+// Человекочитаемый период запрошенного окна (для all-режимов).
+function scopePeriodLabel(r) {
+  const { scope, since, until } = r.window;
+  if (scope === 'day') return `текущие сутки (с ${fmtLocal(since)})`;
+  if (scope === 'yesterday') return `вчера (${fmtLocal(since)} — ${fmtLocal(until)})`;
+  if (scope === 'week') return `текущая неделя, с понедельника (с ${fmtLocal(since)})`;
+  if (since != null && until != null) return `${fmtLocal(since)} — ${fmtLocal(until)}`;
+  if (since != null) return `с ${fmtLocal(since)}`;
+  if (until != null) return `по ${fmtLocal(until)}`;
+  return 'всё время';
 }
 
 function slugify(s) {
@@ -341,13 +380,68 @@ function resolveProject(db, dir) {
 }
 
 // ---------------------------------------------------------------------------
+// Область и периоды (--scope)
+// ---------------------------------------------------------------------------
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+// Локальная полночь суток, в которые попадает `now` (устойчиво к DST).
+function startOfLocalDay(now) {
+  const d = new Date(now);
+  d.setHours(0, 0, 0, 0);
+  return d.getTime();
+}
+
+// Окно для пресета периода. `until = null` — открытая верхняя граница («сейчас»).
+// `project`/`all` окно задают явные --since/--until и сюда не попадают.
+function scopeWindow(scope, now) {
+  const today = startOfLocalDay(now);
+  if (scope === 'day') return { since: today, until: null };
+  if (scope === 'yesterday') return { since: startOfLocalDay(today - DAY_MS), until: today - 1 };
+  if (scope === 'week') {
+    const d = new Date(today);
+    d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); // Пн=0 … Вс=6
+    return { since: d.getTime(), until: null };
+  }
+  return { since: null, until: null };
+}
+
+// Синтетический проект «все проекты»: агрегат без фильтра по project_id/directory.
+function allProjectsScope(scope) {
+  return { all: true, worktree: null, name: 'все проекты', ids: [], viaFallback: false, scope };
+}
+
+// Резолвит область отчёта: либо один проект, либо все проекты с окном пресета.
+// Возвращает окно `{ since, until }`, которое использует `aggregate`.
+function resolveScope(db, opts, now = Date.now()) {
+  if (opts.scope === 'project') {
+    return {
+      project: { ...resolveProject(db, opts.project).project, all: false, scope: 'project' },
+      since: opts.since,
+      until: opts.until,
+    };
+  }
+  const win = scopeWindow(opts.scope, now);
+  return {
+    project: allProjectsScope(opts.scope),
+    since: opts.scope === 'all' ? opts.since : win.since,
+    until: opts.scope === 'all' ? opts.until : win.until,
+  };
+}
+
+// ---------------------------------------------------------------------------
 // Агрегация
 // ---------------------------------------------------------------------------
 
 function aggregate(db, project, opts) {
   const spanCapMs = Math.max(0, (opts.spanCap ?? 10)) * 60 * 1000;
   let where, params;
-  if (project.sessionIds && project.sessionIds.length) {
+  if (project.all) {
+    // Область «все проекты»: без фильтра по проекту, только окно по времени.
+    // `1=1` держит запросы валидными, пока окно не задано.
+    where = ['1=1'];
+    params = [];
+  } else if (project.sessionIds && project.sessionIds.length) {
     // Контролируемый базис: явный набор сессий прогонов.
     where = [`s.id IN (${project.sessionIds.map(() => '?').join(',')})`];
     params = [...project.sessionIds];
@@ -644,7 +738,7 @@ function aggregate(db, project, opts) {
     basis: opts.basis || 'observational',
     project,
     source: { db: opts.db, digest: fileDigest(opts.db), readOnly: true, partial },
-    window: { since: opts.since, until: opts.until, first, last },
+    window: { since: opts.since, until: opts.until, first, last, scope: opts.scope },
     spanCapMinutes: opts.spanCap ?? 10,
     effort: {
       unit: 'действия на задачу (вызовы инструментов + шаги)',
@@ -1051,9 +1145,18 @@ function renderMarkdown(r) {
   L.push('');
   L.push('**Основа сравнения: наблюдательная** — агрегация по уже накопленным сессиям, без контролируемых прогонов одной задачи.');
   L.push('');
-  L.push(`- Проект: \`${project.worktree}\``);
+  if (project.all) {
+    L.push(`- Область: все проекты (\`--scope ${project.scope}\`)`);
+  } else {
+    L.push(`- Проект: \`${project.worktree}\``);
+  }
   L.push(`- Сессии: ${totals.sessions} (родительских: ${totals.parents}, субагентских: ${totals.subagents})`);
-  L.push(`- Окно: ${fmtDate(r.window.first)} → ${fmtDate(r.window.last)}`);
+  if (project.all) {
+    L.push(`- Период: ${scopePeriodLabel(r)}`);
+    L.push(`- Данные: ${fmtDate(r.window.first)} → ${fmtDate(r.window.last)}`);
+  } else {
+    L.push(`- Окно: ${fmtDate(r.window.first)} → ${fmtDate(r.window.last)}`);
+  }
   L.push(`- Источник: \`${r.source.db}\` (открыта только на чтение) · отпечаток \`${r.source.digest}\``);
   if (r.source.partial) L.push('- Часть полей источника отсутствовала: значения показаны как `0`/`н/д`, отчёт построен на частичных данных.');
   L.push('');
@@ -1253,9 +1356,18 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   H.push(`<h1>Effort Meter — ${e(title)}</h1>`);
   H.push('<p class="basis"><span class="badge">наблюдательная</span> Агрегация по уже накопленным сессиям, без контролируемых прогонов одной задачи.</p>');
   H.push('<dl class="meta">');
-  H.push(`<div><dt>Проект</dt><dd><code>${e(project.worktree)}</code></dd></div>`);
+  if (project.all) {
+    H.push(`<div><dt>Область</dt><dd>все проекты (<code>--scope ${e(project.scope)}</code>)</dd></div>`);
+  } else {
+    H.push(`<div><dt>Проект</dt><dd><code>${e(project.worktree)}</code></dd></div>`);
+  }
   H.push(`<div><dt>Сессии</dt><dd>${totals.sessions} (родительских: ${totals.parents}, субагентских: ${totals.subagents})</dd></div>`);
-  H.push(`<div><dt>Окно</dt><dd>${e(fmtDate(r.window.first))} → ${e(fmtDate(r.window.last))}</dd></div>`);
+  if (project.all) {
+    H.push(`<div><dt>Период</dt><dd>${e(scopePeriodLabel(r))}</dd></div>`);
+    H.push(`<div><dt>Данные</dt><dd>${e(fmtDate(r.window.first))} → ${e(fmtDate(r.window.last))}</dd></div>`);
+  } else {
+    H.push(`<div><dt>Окно</dt><dd>${e(fmtDate(r.window.first))} → ${e(fmtDate(r.window.last))}</dd></div>`);
+  }
   H.push(`<div><dt>Источник</dt><dd><code>${e(r.source.db)}</code> · отпечаток <code>${e(r.source.digest)}</code></dd></div>`);
   H.push('</dl></header>');
   if (r.source.partial) H.push('<p class="note">Часть полей источника отсутствовала: значения показаны как <code>0</code>/<code>н/д</code>, отчёт построен на частичных данных.</p>');
@@ -1714,9 +1826,14 @@ function main() {
     const db = openReadOnly(opts.db);
     let result;
     try {
-      const { project } = resolveProject(db, opts.project);
-      const resolved = { ...project, resolvedVia: project.viaFallback ? 'каталог (нет строки проекта)' : 'строка проекта' };
-      result = aggregate(db, resolved, opts);
+      const scopeResult = resolveScope(db, opts);
+      opts.since = scopeResult.since;
+      opts.until = scopeResult.until;
+      const { project } = scopeResult;
+      const resolvedVia = project.all
+        ? 'область (все проекты)'
+        : project.viaFallback ? 'каталог (нет строки проекта)' : 'строка проекта';
+      result = aggregate(db, { ...project, resolvedVia }, opts);
     } finally {
       db.close();
     }
@@ -1727,7 +1844,10 @@ function main() {
 
     const stamp = new Date().toISOString().slice(0, 10);
     const ext = opts.format === 'json' ? 'json' : opts.format === 'html' ? 'html' : 'md';
-    const outPath = opts.out || path.join('reports', `${slugify(result.project.name || path.basename(result.project.worktree))}-${stamp}.${ext}`);
+    const fileBase = result.project.all
+      ? result.project.scope
+      : (result.project.name || path.basename(result.project.worktree));
+    const outPath = opts.out || path.join('reports', `${slugify(fileBase)}-${stamp}.${ext}`);
 
     const body = opts.format === 'json'
       ? JSON.stringify(result, null, 2) + '\n'
@@ -1738,9 +1858,12 @@ function main() {
     if (opts.stdout) process.stdout.write(body);
 
     const { totals } = result;
+    const areaLine = result.project.all
+      ? `область: все проекты (--scope ${result.project.scope})\n`
+      : `проект: ${result.project.worktree}\n`;
     console.error(
       `отчёт: ${outPath}\n` +
-      `проект: ${result.project.worktree}\n` +
+      areaLine +
       `моделей: ${result.models.length} · сессий: ${totals.sessions} (${totals.parents}+${totals.subagents}) · шагов: ${totals.steps} · вызовов: ${totals.toolCalls} (${totals.failed} с ошибкой)\n` +
       `отпечаток БД: ${digestBefore} → ${digestAfter} (${result.source.unchanged ? 'без изменений' : 'изменена другими процессами'})`,
     );
@@ -1773,6 +1896,12 @@ export {
   hasColumn,
   fileDigest,
   resolveProject,
+  startOfLocalDay,
+  scopeWindow,
+  allProjectsScope,
+  resolveScope,
+  scopePeriodLabel,
+  fmtLocal,
   aggregate,
   renderMarkdown,
   renderHtml,

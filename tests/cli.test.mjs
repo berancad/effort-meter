@@ -183,3 +183,108 @@ test('004/US1: --help называет дефолт K=42', () => {
   assert.equal(r.code, 0);
   assert.match(r.stdout, /по умолчанию: 42/);
 });
+
+// --- 005: область всех проектов и периоды ---
+
+function multiFixture(t) {
+  const now = Date.now();
+  const fx = writeFixture({
+    projects: [
+      { id: 'pa', worktree: '/tmp/proj-a', name: 'proj-a' },
+      { id: 'pb', worktree: '/tmp/proj-b', name: 'proj-b' },
+    ],
+    sessions: [
+      { id: 's1', projectId: 'pa', directory: '/tmp/proj-a', timeCreated: now - 2_000 },
+      { id: 's2', projectId: 'pb', directory: '/tmp/proj-b', timeCreated: now - 1_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+    ],
+  });
+  t.after(() => fx.cleanup());
+  return fx;
+}
+
+test('005/US1: --scope day собирает все проекты и пишет day-<дата>.md', (t) => {
+  const fx = multiFixture(t);
+  const cwd = tempDir(t);
+
+  const r = runCli(['--db', fx.dbPath, '--scope', 'day'], { cwd });
+  assert.equal(r.code, 0, r.stderr);
+  assert.match(r.stderr, /область: все проекты \(--scope day\)/);
+
+  const out = path.join(cwd, 'reports', `day-${today()}.md`);
+  assert.ok(fs.existsSync(out), 'имя по умолчанию — day-<дата>.md');
+  const body = fs.readFileSync(out, 'utf8');
+  assert.match(body, /Область: все проекты/);
+  assert.match(body, /model-a/);
+  assert.match(body, /model-b/);
+  assert.match(body, /Период: текущие сутки/);
+});
+
+test('005/US2: --scope yesterday и week дают свои имена файлов', (t) => {
+  const fx = multiFixture(t);
+  const cwd = tempDir(t);
+
+  assert.equal(runCli(['--db', fx.dbPath, '--scope', 'yesterday'], { cwd }).code, 0);
+  assert.ok(fs.existsSync(path.join(cwd, 'reports', `yesterday-${today()}.md`)));
+  assert.equal(runCli(['--db', fx.dbPath, '--scope', 'week'], { cwd }).code, 0);
+  assert.ok(fs.existsSync(path.join(cwd, 'reports', `week-${today()}.md`)));
+
+  const stdout = runCli(['--db', fx.dbPath, '--scope', 'yesterday', '--stdout', '--out', path.join(cwd, 'y.md')]);
+  assert.equal(stdout.code, 0, stdout.stderr);
+  assert.match(stdout.stdout, /Область: все проекты/);
+});
+
+test('005/US3: конфликтующие --scope дают код 2', (t) => {
+  const fx = multiFixture(t);
+  const dir = tempDir(t);
+  const bad = [
+    ['--scope', 'month'],
+    ['--scope', 'day', '--project', fx.projectPath],
+    ['--scope', 'day', '--since', '2026-12-01'],
+    ['--scope', 'week', '--until', '2026-12-01'],
+    ['--scope', 'day', '--basis', 'controlled'],
+  ];
+  for (const args of bad) {
+    const r = runCli([...args, '--db', fx.dbPath, '--out', path.join(dir, 'x.md')]);
+    assert.equal(r.code, 2, `аргументы: ${args.join(' ')} — stderr: ${r.stderr}`);
+    assert.match(r.stderr, /ошибка:/);
+  }
+});
+
+test('005/US3: --scope project по умолчанию сохраняет прежнее поведение', (t) => {
+  const fx = fixture(t);
+  const dir = tempDir(t);
+  const a = path.join(dir, 'a.json');
+  const b = path.join(dir, 'b.json');
+  assert.equal(runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--format', 'json', '--out', a]).code, 0);
+  assert.equal(runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--format', 'json', '--out', b]).code, 0);
+  assert.equal(fs.readFileSync(a, 'utf8'), fs.readFileSync(b, 'utf8'));
+
+  const body = JSON.parse(fs.readFileSync(a, 'utf8'));
+  assert.equal(body.project.all, false);
+  assert.equal(body.project.scope, 'project');
+  assert.equal(body.window.scope, 'project');
+  assert.equal(typeof body.project.worktree, 'string');
+
+  const md = runCli(['--db', fx.dbPath, '--project', fx.projectPath, '--out', path.join(dir, 'p.md'), '--stdout']).stdout;
+  assert.doesNotMatch(md, /Область: все проекты/);
+  assert.match(md, /- Проект:/);
+
+  assert.equal(parseArgs([]).scope, 'project');
+  assert.equal(parseArgs(['--scope', 'week']).scope, 'week');
+});
+
+test('005/US3: --help описывает --scope', () => {
+  const r = runCli(['--help']);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /--scope <s>/);
+  assert.match(r.stdout, /project \| all \| day \| yesterday \| week/);
+  assert.match(r.stdout, /по умолчанию: project/);
+});

@@ -116,3 +116,41 @@ test('004/FR-005: JSON-отчёт соответствует схеме при <
   assert.deepEqual(errors, [], errors.join('\n'));
   assert.ok(json.modelsByEffort.every((m) => m.effortBand === null && Number.isInteger(m.effortPercentile)));
 });
+
+test('005: JSON отчёта по всем проектам соответствует схеме (--scope all)', (t) => {
+  const now = Date.now();
+  const fx = writeFixture({
+    projects: [
+      { id: 'pa', worktree: '/tmp/schema-a', name: 'schema-a' },
+      { id: 'pb', worktree: '/tmp/schema-b', name: 'schema-b' },
+    ],
+    sessions: [
+      { id: 's1', projectId: 'pa', directory: '/tmp/schema-a', timeCreated: now - 2_000 },
+      { id: 's2', projectId: 'pb', directory: '/tmp/schema-b', timeCreated: now - 1_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+    ],
+  });
+  t.after(() => fx.cleanup());
+
+  const outDir = fs.mkdtempSync(path.join(os.tmpdir(), 'effort-schema-all-'));
+  t.after(() => fs.rmSync(outDir, { recursive: true, force: true }));
+  const out = path.join(outDir, 'report.json');
+  const r = runCli(['--db', fx.dbPath, '--scope', 'all', '--format', 'json', '--out', out]);
+  assert.equal(r.code, 0, r.stderr);
+
+  const json = JSON.parse(fs.readFileSync(out, 'utf8'));
+  const errors = validateAgainstSchema(json);
+  assert.deepEqual(errors, [], errors.join('\n'));
+  assert.equal(json.project.all, true);
+  assert.equal(json.project.scope, 'all');
+  assert.equal(json.project.worktree, null);
+  assert.equal(json.window.scope, 'all');
+  assert.equal(json.models.length, 2);
+});
