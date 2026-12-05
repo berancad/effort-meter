@@ -12,6 +12,7 @@
 //   EFFORT_METER_FAKE_EXIT       — код возврата (по умолчанию 0)
 //   EFFORT_METER_FAKE_NO_SESSION — если задано, сессия не создаётся (неполный прогон)
 //   EFFORT_METER_FAKE_PLAN       — JSON-план: { "<model>": { steps, tools:[], failed, subagent? } }
+//   EFFORT_METER_FAKE_DELAY_MS   — задержка прогона в миллисекундах (для тестов параллельности)
 
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
@@ -23,6 +24,11 @@ function argValue(args, names) {
     if (names.includes(args[i])) return args[i + 1];
   }
   return null;
+}
+
+// Блокирующая задержка без busy-wait: Atomics.wait на пустом буфере.
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
 function splitModel(model) {
@@ -39,6 +45,8 @@ function main() {
   const model = argValue(args, ['--model', '-m']) || process.env.EFFORT_METER_FAKE_MODEL || 'prov/default';
   const message = args.length ? args[args.length - 1] : '';
   const exitCode = Number.parseInt(process.env.EFFORT_METER_FAKE_EXIT ?? '0', 10);
+  const delayMs = Number.parseInt(process.env.EFFORT_METER_FAKE_DELAY_MS ?? '0', 10);
+  if (Number.isFinite(delayMs) && delayMs > 0) sleepSync(delayMs);
   const root = process.cwd();
 
   const dbPath = process.env.EFFORT_METER_DB || process.env.EFFORT_METER_FAKE_DB;
@@ -49,6 +57,8 @@ function main() {
   if (dbPath && fs.existsSync(dbPath) && !process.env.EFFORT_METER_FAKE_NO_SESSION) {
     const db = new DatabaseSync(dbPath);
     try {
+      // Параллельные прогоны пишут сессии одновременно — ждём освобождения записи.
+      db.exec('PRAGMA busy_timeout = 5000');
       sessionId = writeSession(db, { root, model, message, spec });
     } finally {
       db.close();

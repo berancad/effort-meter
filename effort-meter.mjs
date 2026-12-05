@@ -13,7 +13,7 @@
 
 import { DatabaseSync } from 'node:sqlite';
 import { createHash } from 'node:crypto';
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
@@ -58,6 +58,7 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
   --repo <dir>       Репозиторий для worktree (по умолчанию: --project или cwd)
   --opencode <path>  Исполняемый файл OpenCode (иначе env EFFORT_METER_OPENCODE, PATH)
   --timeout <сек>    Таймаут одного прогона (по умолчанию: 900)
+  --concurrency <n>  Число параллельных прогонов, целое ≥ 1 (по умолчанию: по числу моделей)
   --keep-workspaces  Не удалять рабочие пространства прогонов
 
   -h, --help         Показать эту справку (источник не читается)
@@ -114,6 +115,7 @@ function parseArgs(argv) {
     ref: null,
     opencode: null,
     timeout: null,
+    concurrency: null,
     keepWorkspaces: false,
     models: [],
   };
@@ -143,6 +145,7 @@ function parseArgs(argv) {
       case '--ref': opts.ref = next(); break;
       case '--opencode': opts.opencode = next(); break;
       case '--timeout': opts.timeout = next(); break;
+      case '--concurrency': opts.concurrency = next(); break;
       case '--keep-workspaces': opts.keepWorkspaces = true; break;
       case '--models': case '-m':
         opts.models.push(...next().split(',').map((s) => s.trim()).filter(Boolean));
@@ -167,6 +170,7 @@ function parseArgs(argv) {
   opts.spanCap = numOption('--span-cap', opts.spanCap, { min: 0 });
   opts.effortK = numOption('--effort-k', opts.effortK, { gt: 0 });
   if (opts.timeout != null) opts.timeout = intOption('--timeout', opts.timeout, 1);
+  if (opts.concurrency != null) opts.concurrency = intOption('--concurrency', opts.concurrency, 1);
   return opts;
 }
 
@@ -788,6 +792,7 @@ function readTaskFile(file) {
   const models = (meta.models || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
   const timeoutSec = /^\d+$/.test(meta.timeout || '') ? Number.parseInt(meta.timeout, 10) : null;
+  const concurrency = /^\d+$/.test(meta.concurrency || '') ? Number.parseInt(meta.concurrency, 10) : null;
   return {
     name,
     file,
@@ -797,6 +802,7 @@ function readTaskFile(file) {
     repo: meta.repo || null,
     models,
     timeoutSec,
+    concurrency,
   };
 }
 
@@ -879,51 +885,97 @@ function collectSessionsInDir(db, dir, sinceMs) {
 }
 
 // Один прогон модели: спавн OpenCode, сбор сессий, статус.
-function runModel({ opencode, model, taskText, title, cwd, timeoutSec, dbPath, startedAt }) {
-  const res = spawnSync(opencode, [
-    'run', '--model', model, '--title', title, '--auto', '--format', 'json', taskText,
-  ], {
-    cwd,
-    encoding: 'utf8',
-    timeout: Math.max(1, timeoutSec) * 1000,
-    maxBuffer: 64 * 1024 * 1024,
-    env: { ...process.env, EFFORT_METER_DB: dbPath },
+// Запуск одного прогона: `opencode run` в рабочем пространстве, сбор сессий.
+// Асинхронно (007): прогоны могут идти параллельно и отменяться по SIGINT.
+// Ребёнок регистрируется в `active` — множестве детей для отмены.
+const CHILD_BUFFER_CAP = 64 * 1024 * 1024;
+
+function appendCapped(buf, chunk) {
+  const next = buf + chunk;
+  return next.length > CHILD_BUFFER_CAP ? next.slice(-CHILD_BUFFER_CAP) : next;
+}
+
+function runModel({ opencode, model, taskText, title, cwd, timeoutSec, dbPath, startedAt, active }) {
+  return new Promise((resolve) => {
+    const child = spawn(opencode, [
+      'run', '--model', model, '--title', title, '--auto', '--format', 'json', taskText,
+    ], {
+      cwd,
+      env: { ...process.env, EFFORT_METER_DB: dbPath },
+      stdio: ['ignore', 'pipe', 'pipe'],
+    });
+    if (active) active.add(child);
+
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => { stdout = appendCapped(stdout, chunk); });
+    child.stderr.on('data', (chunk) => { stderr = appendCapped(stderr, chunk); });
+
+    let timedOut = false;
+    let killHardTimer = null;
+    const timer = setTimeout(() => {
+      timedOut = true;
+      try { child.kill('SIGTERM'); } catch { /* процесс уже мёртв */ }
+      killHardTimer = setTimeout(() => {
+        try { child.kill('SIGKILL'); } catch { /* процесс уже мёртв */ }
+      }, 5000);
+    }, Math.max(1, timeoutSec) * 1000);
+
+    let settled = false;
+    const settle = (result) => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      if (killHardTimer) clearTimeout(killHardTimer);
+      if (active) active.delete(child);
+      resolve(result);
+    };
+
+    child.on('error', (err) => {
+      settle({ sessionIds: [], exitCode: null, status: 'failed', startedAt, finishedAt: Date.now(), error: err.message });
+    });
+
+    child.on('close', (code, signal) => {
+      const finishedAt = Date.now();
+      const exitCode = typeof code === 'number' ? code : null;
+
+      let jsonSessionId = null;
+      for (const line of String(stdout).split('\n')) {
+        const t = line.trim();
+        if (!t.startsWith('{')) continue;
+        const obj = jparse(t, null);
+        if (obj && (obj.sessionID || obj.sessionId || obj.session_id)) {
+          jsonSessionId = obj.sessionID || obj.sessionId || obj.session_id;
+          break;
+        }
+      }
+
+      let sessionIds = [];
+      try {
+        const db = openReadOnly(dbPath);
+        try { sessionIds = collectSessionsInDir(db, cwd, startedAt); } finally { db.close(); }
+      } catch { /* источник недоступен — оставим пусто */ }
+      if (jsonSessionId && !sessionIds.includes(jsonSessionId)) sessionIds.push(jsonSessionId);
+
+      let status;
+      if (signal === 'SIGINT' || exitCode === 130) status = 'cancelled';
+      else if (timedOut) status = 'failed';
+      else if (exitCode === 0) status = sessionIds.length ? 'ok' : 'incomplete';
+      else status = 'failed';
+
+      const stderrTail = String(stderr).trim().split('\n').filter(Boolean).slice(-1)[0] || null;
+      const error = timedOut ? `таймаут ${timeoutSec}с` : (exitCode !== 0 && exitCode !== null ? (stderrTail || `код ${exitCode}`) : null);
+      settle({ sessionIds, exitCode, status, startedAt, finishedAt, error });
+    });
   });
-  const finishedAt = Date.now();
-  const timedOut = Boolean(res.error && res.error.code === 'ETIMEDOUT');
-  const exitCode = typeof res.status === 'number' ? res.status : null;
-
-  let jsonSessionId = null;
-  for (const line of String(res.stdout || '').split('\n')) {
-    const t = line.trim();
-    if (!t.startsWith('{')) continue;
-    const obj = jparse(t, null);
-    if (obj && (obj.sessionID || obj.sessionId || obj.session_id)) {
-      jsonSessionId = obj.sessionID || obj.sessionId || obj.session_id;
-      break;
-    }
-  }
-
-  let sessionIds = [];
-  try {
-    const db = openReadOnly(dbPath);
-    try { sessionIds = collectSessionsInDir(db, cwd, startedAt); } finally { db.close(); }
-  } catch { /* источник недоступен — оставим пусто */ }
-  if (jsonSessionId && !sessionIds.includes(jsonSessionId)) sessionIds.push(jsonSessionId);
-
-  let status;
-  if (res.signal === 'SIGINT' || exitCode === 130) status = 'cancelled';
-  else if (timedOut) status = 'failed';
-  else if (exitCode === 0) status = sessionIds.length ? 'ok' : 'incomplete';
-  else status = 'failed';
-
-  const stderrTail = String(res.stderr || '').trim().split('\n').filter(Boolean).slice(-1)[0] || null;
-  const error = timedOut ? `таймаут ${timeoutSec}с` : (exitCode !== 0 && exitCode !== null ? (stderrTail || `код ${exitCode}`) : null);
-  return { sessionIds, exitCode, status, startedAt, finishedAt, error };
 }
 
 // Харнесс: прогнать одну задачу по моделям и записать манифест.
-function runControlled(opts, deps = {}) {
+// Прогоны исполняются пулом воркеров: не более `concurrency` одновременно
+// (по умолчанию — число моделей; ограничивают --concurrency или frontmatter).
+// Условия прогона от параллельности не зависят: свой чистый worktree от того же ref,
+// свои сессии, свой таймаут. SIGINT отменяет активные прогоны и не запускает новые.
+async function runControlled(opts, deps = {}) {
   const task = readTaskFile(opts.task);
   const models = (opts.models && opts.models.length ? opts.models : task.models) || [];
   if (!models.length) throw new Error('Не заданы модели: --models/--model или frontmatter models');
@@ -942,24 +994,39 @@ function runControlled(opts, deps = {}) {
   const manifest = existing || { version: 1, task: {}, runs: [] };
   manifest.task = { name: task.name, file: task.file, sha256: task.sha256, ref, repo };
 
+  // По умолчанию параллельность равна числу моделей: все прогоны стартуют сразу.
+  // Флаг и frontmatter ограничивают пул; снизу — 1, сверху — число моделей.
+  const concurrency = Math.max(1, Math.min(opts.concurrency ?? task.concurrency ?? models.length, models.length));
+  const queue = models.map((model, index) => ({ model, index }));
+  const active = new Set();
   let interrupted = false;
-  const onSigint = () => { interrupted = true; };
+  const onSigint = () => {
+    interrupted = true;
+    for (const child of active) { try { child.kill('SIGINT'); } catch { /* уже мёртв */ } }
+  };
   process.on('SIGINT', onSigint);
   const stamp = new Date().toISOString().replace(/[:.]/g, '-');
   try {
-    for (const model of models) {
-      const runId = `${stamp}-${slugify(model)}`;
+    const runOne = async ({ model, index }) => {
+      const runId = `${stamp}-${String(index).padStart(2, '0')}-${slugify(model)}`;
       const wsDir = path.join(controlsDir, 'worktrees', task.name, runId);
       const startedAt = Date.now();
       const run = { id: runId, model, status: 'incomplete', sessionIds: [], exitCode: null, workspace: wsDir, startedAt, finishedAt: startedAt, error: null };
       try {
         createWorkspace(repo, commit, wsDir);
-        const res = runModel({
-          opencode, model, taskText: task.text,
-          title: `[effort-meter:${task.name}] ${model}`,
-          cwd: wsDir, timeoutSec, dbPath: opts.db, startedAt,
-        });
-        Object.assign(run, res, { id: runId, model, workspace: wsDir });
+        if (interrupted) {
+          // Отмена пришла до старта OpenCode: прогон не запускаем.
+          run.status = 'cancelled';
+          run.error = 'отменено до старта';
+          run.finishedAt = Date.now();
+        } else {
+          const res = await runModel({
+            opencode, model, taskText: task.text,
+            title: `[effort-meter:${task.name}] ${model}`,
+            cwd: wsDir, timeoutSec, dbPath: opts.db, startedAt, active,
+          });
+          Object.assign(run, res, { id: runId, model, workspace: wsDir });
+        }
       } catch (err) {
         run.status = 'failed';
         run.error = err.message;
@@ -967,12 +1034,16 @@ function runControlled(opts, deps = {}) {
       } finally {
         if (!opts.keepWorkspaces) removeWorkspace(repo, wsDir);
       }
-      if (interrupted) run.status = 'cancelled';
       manifest.runs.push(run);
       saveManifest(manifestFile, manifest);
       process.stderr.write(`[${model}] ${run.status} · сессий: ${run.sessionIds.length}${run.error ? ` · ${run.error}` : ''}\n`);
-      if (interrupted) break;
-    }
+    };
+    const workers = Array.from({ length: concurrency }, () => (async () => {
+      while (queue.length > 0 && !interrupted) {
+        await runOne(queue.shift());
+      }
+    })());
+    await Promise.all(workers);
   } finally {
     process.off('SIGINT', onSigint);
   }
@@ -1773,12 +1844,11 @@ function main() {
   if (opts.help) { process.stdout.write(HELP); return; }
 
   if (opts.mode === 'run') {
-    try {
-      process.exit(runControlled(opts));
-    } catch (err) {
-      console.error(`ошибка: ${err.message}`);
-      process.exit(2);
-    }
+    runControlled(opts).then(
+      (code) => process.exit(code),
+      (err) => { console.error(`ошибка: ${err.message}`); process.exit(2); },
+    );
+    return;
   }
 
   try {
