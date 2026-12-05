@@ -120,7 +120,7 @@ done
 ./effort-meter.mjs --basis controlled --task fix-bug --format html
 ```
 
-Файл задачи — markdown с необязательным frontmatter (`name`, `ref`, `repo`, `models`, `timeout`):
+Файл задачи — markdown с необязательным frontmatter (`name`, `ref`, `repo`, `models`, `timeout`, `concurrency`):
 
 ```markdown
 ---
@@ -139,9 +139,20 @@ models: anthropic/claude-x,openai/gpt-y
   (`model`, `status`, `sessionIds`, время, ошибка); повторы дописываются, старые не затираются;
 - удаляет рабочие пространства (`--keep-workspaces` сохраняет).
 
+Прогоны исполняются параллельно: по умолчанию число одновременных прогонов равно
+числу моделей (все стартуют сразу). Пул ограничивает `--concurrency <n>` (целое ≥ 1)
+или frontmatter `concurrency`; `--concurrency 1` — последовательный прогон, поведение
+как в версии 1.1. Условия каждого прогона от параллельности не зависят: свой чистый
+worktree от того же ref, свои сессии, свой таймаут. Wall-clock время под параллельной
+нагрузкой (контенция CPU/сети) — шумная метрика; effort-метрики (действия, токены,
+`failed %`) от параллельности не зависят.
+
 Опции режима `run`: `--models`/`-m` (`--model` можно повторять), `--ref`, `--repo`,
 `--opencode <path>` (иначе `EFFORT_METER_OPENCODE`, затем `PATH`, затем путь приложения
-macOS), `--timeout <сек>`, `--controls-dir`.
+macOS), `--timeout <сек>`, `--concurrency <n>`, `--controls-dir`.
+
+SIGINT во время `run` отменяет текущие прогоны (статус `cancelled`), больше не
+запускает оставшиеся модели, сохраняет манифест и возвращает код `130`.
 
 Контролируемый отчёт берёт сессии **только из манифеста** (и их субагентов по `parent_id`),
 открывая `opencode.db` так же, как наблюдательный, — только на чтение. Провалившиеся и
