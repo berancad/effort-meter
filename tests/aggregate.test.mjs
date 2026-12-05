@@ -49,7 +49,7 @@ test('US1: задача склеивает родителя и субагент�
   assert.equal(m.taskCount, 1);
   assert.deepEqual(m.taskActions, [6], 'действия = 4 вызова + 2 шага');
   assert.equal(m.medActions, 6);
-  assert.equal(m.effortIndex, effortIndex(6, 40));
+  assert.equal(m.effortIndex, effortIndex(6, 42));
 });
 
 test('US1: execute без вложенных считается обычным вызовом', (t) => {
@@ -218,4 +218,141 @@ test('US2/VI: отсутствие таблицы project и parts не роня
   } finally {
     db.close();
   }
+});
+
+// Фикстура с тремя моделями и разными медианами действий (model-c тяжелее всех).
+function threeModelFixture() {
+  return writeFixture({
+    project: { id: 'p3', worktree: '/tmp/scale-project', name: 'scale-project' },
+    sessions: [
+      { id: 's1', timeCreated: 2_000 },
+      { id: 's2', timeCreated: 3_000 },
+      { id: 's3', timeCreated: 4_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+      { id: 'm3', sessionId: 's3', modelId: 'model-c' },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+      { messageId: 'm3', sessionId: 's3', name: 'read' },
+      { messageId: 'm3', sessionId: 's3', name: 'read' },
+      { messageId: 'm3', sessionId: 's3', name: 'read' },
+      { messageId: 'm3', sessionId: 's3', name: 'read' },
+      { messageId: 'm3', sessionId: 's3', name: 'read' },
+      { messageId: 'm3', sessionId: 's3', name: 'read' },
+    ],
+  });
+}
+
+test('004/US1: порядок моделей по усилию не зависит от K', (t) => {
+  const fx = threeModelFixture();
+  t.after(() => fx.cleanup());
+
+  const order = (k) => build(fx, { effortK: k }).modelsByEffort.map((m) => m.key).join('>');
+  assert.equal(order(20), order(40));
+  assert.equal(order(40), order(100));
+  const short = (k) => build(fx, { effortK: k }).modelsByEffort.map((m) => m.key.split('/').pop()).join('>');
+  assert.equal(short(40), 'model-c>model-b>model-a', 'кривая строго монотонна по медиане');
+});
+
+test('004/US1: одинаковая медиана даёт одинаковый Effort Index в разных проектах', (t) => {
+  const a = threeModelFixture();
+  const b = threeModelFixture();
+  t.after(() => a.cleanup());
+  t.after(() => b.cleanup());
+
+  const idx = (fx) => build(fx).modelsByEffort.map((m) => `${m.key}:${m.effortIndex}`).join(',');
+  assert.equal(idx(a), idx(b));
+});
+
+// Фикстура с N моделями, у каждой своя сессия и растущее число вызовов.
+function scaleFixture(n) {
+  const counts = [1, 3, 6, 10, 15, 21];
+  const sessions = [];
+  const messages = [];
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    const id = `s${i}`;
+    const mid = `m${i}`;
+    const model = `model-${String.fromCharCode(97 + i)}`;
+    sessions.push({ id, timeCreated: 2_000 + i * 1_000 });
+    messages.push({ id: mid, sessionId: id, modelId: model });
+    for (let j = 0; j < counts[i]; j++) parts.push({ messageId: mid, sessionId: id, name: 'read' });
+  }
+  return writeFixture({
+    project: { id: 'ps', worktree: '/tmp/scale-project', name: 'scale-project' },
+    sessions, messages, parts,
+  });
+}
+
+test('004/US2: ≥4 моделей с разными медианами покрывают все четыре уровня', (t) => {
+  const fx = scaleFixture(4);
+  t.after(() => fx.cleanup());
+
+  const r = build(fx);
+  const short = (m) => m.key.split('/').pop();
+  assert.deepEqual(r.modelsByEffort.map(short), ['model-d', 'model-c', 'model-b', 'model-a']);
+  assert.deepEqual(r.modelsByEffort.map((m) => m.effortPercentile), [25, 50, 75, 100]);
+  assert.deepEqual(r.modelsByEffort.map((m) => m.effortBand), ['veryheavy', 'heavy', 'moderate', 'light']);
+});
+
+test('004/US2: <4 моделей — метки подавлены, перцентиль есть', (t) => {
+  const fx = scaleFixture(3);
+  t.after(() => fx.cleanup());
+
+  const r = build(fx);
+  assert.equal(r.modelsByEffort.length, 3);
+  for (const m of r.modelsByEffort) {
+    assert.equal(m.effortBand, null);
+    assert.ok(Number.isInteger(m.effortPercentile), 'перцентиль должен быть числом');
+  }
+});
+
+test('004/US2: равные медианы дают равный уровень и перцентиль', (t) => {
+  const fx = writeFixture({
+    project: { id: 'pt', worktree: '/tmp/tie-project', name: 'tie-project' },
+    sessions: [
+      { id: 's1', timeCreated: 2_000 }, { id: 's2', timeCreated: 3_000 },
+      { id: 's3', timeCreated: 4_000 }, { id: 's4', timeCreated: 5_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+      { id: 'm3', sessionId: 's3', modelId: 'model-c' },
+      { id: 'm4', sessionId: 's4', modelId: 'model-d' },
+    ],
+    parts: [
+      // model-c — самый тяжёлый (6), model-a и model-b равны (3), model-d — лёгкий (1)
+      ...Array.from({ length: 6 }, () => ({ messageId: 'm3', sessionId: 's3', name: 'read' })),
+      ...Array.from({ length: 3 }, () => ({ messageId: 'm1', sessionId: 's1', name: 'read' })),
+      ...Array.from({ length: 3 }, () => ({ messageId: 'm2', sessionId: 's2', name: 'read' })),
+      { messageId: 'm4', sessionId: 's4', name: 'read' },
+    ],
+  });
+  t.after(() => fx.cleanup());
+
+  const r = build(fx);
+  const a = r.modelsByEffort.find((m) => m.key.endsWith('model-a'));
+  const b = r.modelsByEffort.find((m) => m.key.endsWith('model-b'));
+  assert.equal(a.medActions, b.medActions);
+  assert.equal(a.effortPercentile, b.effortPercentile);
+  assert.equal(a.effortBand, b.effortBand);
+});
+
+test('004/US2: модель с нулевой медианой не роняет ранжирование', async () => {
+  const { assignBands } = await import('../effort-meter.mjs');
+  const models = [
+    { key: 'a', medActions: 5 },
+    { key: 'b', medActions: 0 },
+    { key: 'c', medActions: 10 },
+    { key: 'd', medActions: 2 },
+  ];
+  assignBands(models);
+  for (const m of models) assert.ok(Number.isInteger(m.effortPercentile));
+  assert.equal(models.find((m) => m.key === 'b').effortBand, 'light');
 });

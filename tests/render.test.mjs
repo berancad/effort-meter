@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import fs from 'node:fs';
 import { aggregate, openReadOnly, resolveProject, renderMarkdown, renderHtml } from '../effort-meter.mjs';
 import { writeFixture } from './helpers/fixture.mjs';
 import { defaultOpts } from './helpers/run-cli.mjs';
@@ -106,4 +107,87 @@ test('US2: пустой отчёт объясняет отсутствие да�
   }
   assert.match(renderMarkdown(result), /не найдено активности/);
   assert.match(renderHtml(result), /не найдено активности/);
+});
+
+// 004: фикстура с N моделями (каждая — отдельная задача с растущим числом вызовов).
+function buildScale(n) {
+  const counts = [1, 3, 6, 10, 15, 21];
+  const sessions = [];
+  const messages = [];
+  const parts = [];
+  for (let i = 0; i < n; i++) {
+    const id = `s${i}`;
+    const mid = `m${i}`;
+    const model = `model-${String.fromCharCode(97 + i)}`;
+    sessions.push({ id, timeCreated: 2_000 + i * 1_000 });
+    messages.push({ id: mid, sessionId: id, modelId: model, tokens: { input: 10 * (i + 1), output: 5 } });
+    for (let j = 0; j < counts[i]; j++) parts.push({ messageId: mid, sessionId: id, name: 'read' });
+  }
+  const fx = writeFixture({
+    project: { id: 'ps', worktree: '/tmp/scale-render', name: 'scale-render' },
+    sessions, messages, parts,
+  });
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const { project } = resolveProject(db, fx.projectPath);
+    return { fx, result: aggregate(db, project, defaultOpts({ db: fx.dbPath, project: fx.projectPath })) };
+  } finally {
+    db.close();
+  }
+}
+
+test('004/US2: md и html показывают уровень и число перцентиля (≥4 моделей)', (t) => {
+  const { fx, result } = buildScale(4);
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  for (const body of [md, html]) {
+    assert.match(body, /· топ \d+ %/, 'рядом с уровнем должно быть число перцентиля');
+  }
+  for (const label of ['Слабый', 'Умеренный', 'Тяжёлый', 'Очень тяжёлый']) {
+    assert.match(md, new RegExp(label));
+  }
+});
+
+test('004/US2: при <4 моделях метка подавлена, перцентиль показан', (t) => {
+  const { fx, result } = buildScale(3);
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  assert.match(md, /· топ \d+ %/);
+  assert.match(md, /—/, 'подавленная метка должна быть прочерком');
+  assert.match(html, /band-neutral/, 'html использует нейтральный класс');
+});
+
+test('004/US2/FR-007: JSON несёт перцентиль и индекс рядом с failed %', (t) => {
+  const { fx, result } = buildScale(3);
+  t.after(() => fx.cleanup());
+
+  const json = JSON.parse(JSON.stringify(result));
+  for (const m of json.modelsByEffort) {
+    assert.ok(Number.isInteger(m.effortPercentile));
+    assert.equal(m.effortBand, null);
+  }
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  assert.match(md, /ошибки %/, 'индекс публикуется рядом с failed %');
+  assert.match(html, /ошибки|Надёжност|failed/i);
+});
+
+test('004/US3: README и «Как читать цифры» называют K=42 и квартильные уровни', (t) => {
+  const { fx, result } = buildScale(4);
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  for (const body of [md, html]) {
+    assert.match(body, /a\+42|K = 42|K=42/, 'формула должна нести K=42');
+    assert.match(body, /квартил/i, 'уровни должны описываться как квартили');
+    assert.match(body, /перцентил/i);
+  }
+  const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+  assert.match(readme, /K=42/);
+  assert.match(readme, /квартил/i);
 });
