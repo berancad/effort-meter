@@ -97,9 +97,9 @@
 | Поле | Содержание |
 |---|---|
 | `basis` | `observational` (в этой версии всегда) |
-| `project` | worktree, имя, ids, способ разрешения |
+| `project` | worktree, имя, ids, способ разрешения; `all`/`scope` — область (фича 005) |
 | `source` | путь, digest, readOnly, digestBefore/After, unchanged, `partial` (были неполные поля) |
-| `window` | since/until + фактические first/last |
+| `window` | since/until + фактические first/last + `scope` (фича 005) |
 | `effort` | единица, `K`, число задач, медиана и P90 по всем задачам |
 | `totals` | сессии (родители/субагенты), шаги, вызовы, ошибки, токены, время |
 | `models` | по убыванию шагов |
@@ -127,6 +127,13 @@
 2. Если их несколько — берём те, где есть сессии; сортировка по числу сессий, затем по длине worktree.
 3. Если точного совпадения нет — ищем project, чей worktree является предком/потомком пути.
 4. Если ничего нет — группируем по `session_v2.directory = путь` и помечаем `resolvedVia = каталог (нет строки проекта)`.
+
+### Область (`--scope`, фича 005)
+
+- `project` (дефолт) — правила выше; `project.all = false`, `project.scope = 'project'`.
+- `all`/`day`/`yesterday`/`week` — все проекты: фильтр по `project_id`/`directory` не применяется,
+  `project.all = true`, `worktree = null`. Окно периода считает `scopeWindow()` в локальном
+  календаре; `until = null` означает «до момента запуска».
 
 ## Состояния и переходы
 

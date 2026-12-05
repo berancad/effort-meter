@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { aggregate, openReadOnly, resolveProject, renderMarkdown, renderHtml } from '../effort-meter.mjs';
+import { aggregate, openReadOnly, resolveProject, renderMarkdown, renderHtml, allProjectsScope } from '../effort-meter.mjs';
 import { writeFixture } from './helpers/fixture.mjs';
 import { defaultOpts } from './helpers/run-cli.mjs';
 
@@ -190,4 +190,58 @@ test('004/US3: README и «Как читать цифры» называют K=4
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme, /K=42/);
   assert.match(readme, /квартил/i);
+});
+
+// 005: отчёт по всем проектам несёт область и период.
+function buildAll() {
+  const now = Date.now();
+  const fx = writeFixture({
+    projects: [
+      { id: 'pa', worktree: '/tmp/proj-a', name: 'proj-a' },
+      { id: 'pb', worktree: '/tmp/proj-b', name: 'proj-b' },
+    ],
+    sessions: [
+      { id: 's1', projectId: 'pa', directory: '/tmp/proj-a', timeCreated: now - 2_000 },
+      { id: 's2', projectId: 'pb', directory: '/tmp/proj-b', timeCreated: now - 1_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+    ],
+  });
+  const midnight = new Date();
+  midnight.setHours(0, 0, 0, 0);
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const result = aggregate(db, allProjectsScope('day'), defaultOpts({ db: fx.dbPath, scope: 'day', since: midnight.getTime() }));
+    return { fx, result };
+  } finally {
+    db.close();
+  }
+}
+
+test('005/US3: отчёт по всем проектам несёт область и период в md/html/json', (t) => {
+  const { fx, result } = buildAll();
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  assert.match(md, /# Effort Meter — все проекты/);
+  assert.match(md, /- Область: все проекты \(`--scope day`\)/);
+  assert.match(md, /- Период: текущие сутки/);
+  assert.doesNotMatch(md, /- Проект:/);
+  assert.match(html, /<dt>Область<\/dt>/);
+  assert.match(html, /<dt>Период<\/dt>/);
+  assert.match(html, /все проекты/);
+
+  const json = JSON.parse(JSON.stringify(result));
+  assert.equal(json.project.all, true);
+  assert.equal(json.project.scope, 'day');
+  assert.equal(json.project.worktree, null);
+  assert.equal(json.window.scope, 'day');
+  assert.ok(json.models.every((m) => ['prov/model-a', 'prov/model-b'].includes(m.key)));
 });

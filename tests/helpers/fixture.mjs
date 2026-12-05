@@ -44,6 +44,7 @@ CREATE TABLE session_part (
  */
 export function writeFixture({
   project = { id: 'p1', worktree: '/tmp/effort-project', name: 'effort-project' },
+  projects = null,
   sessions = [],
   messages = [],
   parts = [],
@@ -53,14 +54,18 @@ export function writeFixture({
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'effort-meter-'));
   const dbPath = path.join(dir, 'opencode.db');
   const db = new DatabaseSync(dbPath);
+  const projectList = projects && projects.length ? projects : (project ? [project] : []);
+  const primary = projectList[0] ?? null;
   try {
     db.exec(SCHEMA);
     if (!withProjectTable) db.exec('DROP TABLE project');
     if (!withPartsTable) db.exec('DROP TABLE session_part');
 
-    if (project && withProjectTable) {
-      db.prepare('INSERT INTO project (id, worktree, name) VALUES (?, ?, ?)')
-        .run(project.id, project.worktree, project.name ?? path.basename(project.worktree));
+    if (withProjectTable) {
+      const insProject = db.prepare('INSERT INTO project (id, worktree, name) VALUES (?, ?, ?)');
+      for (const p of projectList) {
+        insProject.run(p.id, p.worktree, p.name ?? path.basename(p.worktree));
+      }
     }
 
     const insSession = db.prepare(
@@ -69,9 +74,9 @@ export function writeFixture({
     for (const s of sessions) {
       insSession.run(
         s.id,
-        project?.id ?? null,
+        s.projectId ?? primary?.id ?? null,
         s.parentId ?? null,
-        s.directory ?? project?.worktree ?? '/tmp',
+        s.directory ?? primary?.worktree ?? '/tmp',
         s.title ?? s.id,
         s.timeCreated ?? 1_000,
         s.timeUpdated ?? (s.timeCreated ?? 1_000) + 1_000,
@@ -138,8 +143,9 @@ export function writeFixture({
   return {
     dir,
     dbPath,
-    project,
-    projectPath: project?.worktree ?? dir,
+    project: primary,
+    projects: projectList,
+    projectPath: primary?.worktree ?? dir,
     digest() {
       return createHash('sha256').update(fs.readFileSync(dbPath)).digest('hex');
     },

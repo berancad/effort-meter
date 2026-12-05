@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { aggregate, openReadOnly, resolveProject, quantile, effortIndex, renderMarkdown, renderHtml } from '../effort-meter.mjs';
+import { aggregate, openReadOnly, resolveProject, quantile, effortIndex, renderMarkdown, renderHtml, scopeWindow, startOfLocalDay, allProjectsScope } from '../effort-meter.mjs';
 import { writeFixture } from './helpers/fixture.mjs';
 import { defaultOpts } from './helpers/run-cli.mjs';
 
@@ -355,4 +355,98 @@ test('004/US2: модель с нулевой медианой не роняет
   assignBands(models);
   for (const m of models) assert.ok(Number.isInteger(m.effortPercentile));
   assert.equal(models.find((m) => m.key === 'b').effortBand, 'light');
+});
+
+// 005: границы пресетов period считаются локальным календарём.
+test('005/US1: scopeWindow day/yesterday/week', () => {
+  const now = new Date(2026, 11, 9, 15, 30, 0, 0).getTime(); // среда 2026-12-09, локально
+
+  const day = scopeWindow('day', now);
+  assert.equal(day.since, new Date(2026, 11, 9, 0, 0, 0, 0).getTime());
+  assert.equal(day.since, startOfLocalDay(now));
+  assert.equal(day.until, null);
+
+  const y = scopeWindow('yesterday', now);
+  assert.equal(y.since, new Date(2026, 11, 8, 0, 0, 0, 0).getTime());
+  assert.equal(y.until, day.since - 1, 'полные прошлые сутки, включительно');
+
+  const w = scopeWindow('week', now);
+  const ws = new Date(w.since);
+  assert.equal(ws.getDay(), 1, 'неделя начинается с понедельника');
+  assert.equal(ws.getHours(), 0);
+  assert.equal(ws.getMinutes(), 0);
+  assert.equal(w.until, null);
+  assert.ok(w.since <= y.since && w.since <= day.since);
+});
+
+test('005/US2: scopeWindow week в понедельник начинается с сегодняшней полуночи', () => {
+  const monday = new Date(2026, 11, 7, 9, 0, 0, 0).getTime(); // понедельник 2026-12-07
+  assert.equal(new Date(monday).getDay(), 1, 'проверка фикстуры: это понедельник');
+  const w = scopeWindow('week', monday);
+  assert.equal(w.since, startOfLocalDay(monday));
+  assert.equal(w.until, null);
+});
+
+test('005/US1: --scope all агрегирует сессии разных проектов', (t) => {
+  const fx = writeFixture({
+    projects: [
+      { id: 'pa', worktree: '/tmp/proj-a', name: 'proj-a' },
+      { id: 'pb', worktree: '/tmp/proj-b', name: 'proj-b' },
+    ],
+    sessions: [
+      { id: 's1', projectId: 'pa', timeCreated: 2_000, directory: '/tmp/proj-a' },
+      { id: 's2', projectId: 'pb', timeCreated: 3_000, directory: '/tmp/proj-b' },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+  });
+  t.after(() => fx.cleanup());
+
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const r = aggregate(db, allProjectsScope('all'), defaultOpts({ db: fx.dbPath, scope: 'all' }));
+    assert.equal(r.totals.sessions, 2, 'видны сессии обоих проектов');
+    assert.equal(r.models.length, 2);
+    assert.equal(r.project.all, true);
+    assert.equal(r.window.scope, 'all');
+
+    const { project } = resolveProject(db, '/tmp/proj-a');
+    const one = aggregate(db, project, defaultOpts({ db: fx.dbPath }));
+    assert.equal(one.totals.sessions, 1, 'одиночный проект не подмешивает чужое');
+  } finally {
+    db.close();
+  }
+});
+
+test('005/US3: --scope all без окна и с окном отбирает по time_created', (t) => {
+  const fx = writeFixture({
+    projects: [
+      { id: 'pa', worktree: '/tmp/proj-a', name: 'proj-a' },
+      { id: 'pb', worktree: '/tmp/proj-b', name: 'proj-b' },
+    ],
+    sessions: [
+      { id: 's1', projectId: 'pa', timeCreated: 2_000, directory: '/tmp/proj-a' },
+      { id: 's2', projectId: 'pb', timeCreated: 9_000, directory: '/tmp/proj-b' },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+  });
+  t.after(() => fx.cleanup());
+
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const all = aggregate(db, allProjectsScope('all'), defaultOpts({ db: fx.dbPath, scope: 'all' }));
+    assert.equal(all.totals.sessions, 2);
+
+    const win = aggregate(db, allProjectsScope('all'), defaultOpts({ db: fx.dbPath, scope: 'all', since: 5_000, until: 10_000 }));
+    assert.equal(win.totals.sessions, 1);
+    assert.equal(win.models.length, 1);
+    assert.equal(win.models[0].key, 'prov/model-b');
+  } finally {
+    db.close();
+  }
 });

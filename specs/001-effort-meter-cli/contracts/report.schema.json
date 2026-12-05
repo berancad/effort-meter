@@ -9,13 +9,15 @@
     "basis": { "const": "observational" },
     "project": {
       "type": "object",
-      "required": ["worktree", "name", "ids", "viaFallback", "resolvedVia"],
+      "required": ["worktree", "name", "ids", "viaFallback", "resolvedVia", "all", "scope"],
       "properties": {
-        "worktree": { "type": "string" },
+        "worktree": { "type": ["string", "null"] },
         "name": { "type": "string" },
         "ids": { "type": "array", "items": { "type": "string" } },
         "viaFallback": { "type": "boolean" },
-        "resolvedVia": { "type": "string" }
+        "resolvedVia": { "type": "string" },
+        "all": { "type": "boolean" },
+        "scope": { "enum": ["project", "all", "day", "yesterday", "week"] }
       }
     },
     "source": {
@@ -33,12 +35,13 @@
     },
     "window": {
       "type": "object",
-      "required": ["since", "until", "first", "last"],
+      "required": ["since", "until", "first", "last", "scope"],
       "properties": {
         "since": { "type": ["integer", "null"] },
         "until": { "type": ["integer", "null"] },
         "first": { "type": ["integer", "null"] },
-        "last": { "type": ["integer", "null"] }
+        "last": { "type": ["integer", "null"] },
+        "scope": { "enum": ["project", "all", "day", "yesterday", "week"] }
       }
     },
     "spanCapMinutes": { "type": "number", "minimum": 0 },
