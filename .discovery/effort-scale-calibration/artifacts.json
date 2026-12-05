@@ -5,7 +5,7 @@
     "state_version": 3,
     "revision": 5,
     "profile_index": 1,
-    "state_digest": "01b906969053cfad213186c19fbcf9d30b5aff21a8bf842394596f7462a8d3df"
+    "state_digest": "8b4abab1b914d1baf1c9bbad6debc88264288db521adf64cc741878e9ab10943"
   },
   "discovery_brief": {
     "title": "Effort scale calibration",
@@ -403,7 +403,7 @@
           },
           {
             "id": "ac-percentile-shown",
-            "outcome": "Each level label is accompanied by its percentile, e.g. Heavy - top 25%.",
+            "outcome": "Each level label is accompanied by its percentile, e.g. Heavy - top 50%.",
             "method": "Inspect the report tables."
           },
           {
@@ -652,7 +652,7 @@
           "scope",
           "acceptance-owner"
         ],
-        "text": "The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 25%).",
+        "text": "The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 50%).",
         "refs": [],
         "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05"
       },
@@ -851,9 +851,9 @@
     "frontier": []
   },
   "discovery_readiness_report": {
-    "status": "ready",
-    "review_subject": "6c7e2e84cab45c1cb7bbda3710b4d217ccfd6fb69c55746bbcc27e9c788ed6e1",
-    "condition_subject": "25f30a8e96ac32c776e7b92e9c66ce68af12d58442b9d6b007f708e58d7fc991",
+    "status": "not-ready",
+    "review_subject": "a18c24bb32551b1217334beb7223b7c34aeb1c6913bab49d14649d8c40f68a84",
+    "condition_subject": "de9d927835ccff851154e501fa91fe5811819b36ce6fe184673efbcee87c0b0f",
     "checks": [
       {
         "code": "dimension-coverage",
@@ -953,8 +953,8 @@
       },
       {
         "code": "catalog-criterion",
-        "outcome": "pass",
-        "reason": "The stakeholder reviewed the discovery baseline and confirmed it reflects the intended calibration decisions.",
+        "outcome": "block",
+        "reason": "The recorded review is stale for this discovery subject.",
         "basis": "recorded-review",
         "refs": [
           "review-baseline-stakeholder"
@@ -964,8 +964,8 @@
       },
       {
         "code": "catalog-criterion",
-        "outcome": "pass",
-        "reason": "The acceptance owner reviewed the evidence and acceptance criteria and accepted them as sufficient.",
+        "outcome": "block",
+        "reason": "The recorded review is stale for this discovery subject.",
         "basis": "recorded-review",
         "refs": [
           "review-evaluation-plan"

@@ -703,7 +703,7 @@
         "scope",
         "acceptance-owner"
       ],
-      "text": "The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 25%).",
+      "text": "The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 50%).",
       "refs": [],
       "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05"
     },
@@ -1067,7 +1067,7 @@
           },
           {
             "id": "ac-percentile-shown",
-            "outcome": "Each level label is accompanied by its percentile, e.g. Heavy - top 25%.",
+            "outcome": "Each level label is accompanied by its percentile, e.g. Heavy - top 50%.",
             "method": "Inspect the report tables."
           },
           {

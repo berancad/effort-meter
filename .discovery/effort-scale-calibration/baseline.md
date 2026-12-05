@@ -1,7 +1,7 @@
 # Effort scale calibration
 
 Project `effort-scale-calibration` · State v3 · Revision 5
-State digest `01b906969053cfad213186c19fbcf9d30b5aff21a8bf842394596f7462a8d3df`
+State digest `8b4abab1b914d1baf1c9bbad6debc88264288db521adf64cc741878e9ab10943`
 
 ## Discovery brief
 
@@ -31,7 +31,7 @@ Applicable overlays `evaluation`
   - `ac-index-with-failed` · Every published Effort Index appears together with failed %. · Inspect the report heading and tables.
 - `req-percentile-levels` · active · The four effect levels are within-report quartiles of the model medians and are always shown with an explicit percentile number. · justification supported · Decisions `decision-bands-percentile`, `decision-band-def` · Fixed 25/50/75 boundaries clump; percentile levels express relative position.
   - `ac-quartile-levels` · In a report with four or more models the levels cover all four values by rank quartile. · At least four models with distinct medians. · Read the generated report.
-  - `ac-percentile-shown` · Each level label is accompanied by its percentile, e.g. Heavy - top 25%. · Inspect the report tables.
+  - `ac-percentile-shown` · Each level label is accompanied by its percentile, e.g. Heavy - top 50%. · Inspect the report tables.
   - `ac-small-population` · With fewer than four models the level labels are suppressed and only the percentile number is shown. · A report with one to three models. · Read such a report.
 
 ## Evidence register
@@ -56,7 +56,7 @@ Applicable overlays `evaluation`
 - `answer-bands-percentile` · The stakeholder chose to define the four effect levels as within-report percentiles so all four levels are used and the label expresses relative position. · Source stakeholder answer in the OpenCode question dialog, round 2, 2026-12-05 · Dimensions `scope`
 - `answer-headline-index` · The stakeholder chose to keep the 0-100 Effort Index as the headline number. · Source stakeholder answer in the OpenCode question dialog, round 2, 2026-12-05 · Dimensions `scope`
 - `answer-default-k` · The stakeholder chose to move the default K to 42. · Source stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05 · Dimensions `constraints`
-- `answer-band-def` · The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 25%). · Source stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05 · Dimensions `scope`, `acceptance-owner`
+- `answer-band-def` · The stakeholder chose within-report quartile levels shown together with the explicit percentile number (e.g. Heavy, top 50%). · Source stakeholder answer in the OpenCode question dialog, round 3, 2026-12-05 · Dimensions `scope`, `acceptance-owner`
 - `evidence-parent-answers` · The parent model-effort-comparison discovery already confirmed: the owner consumes and accepts the benchmark (stakeholders, acceptance-owner); success is that the report helps choose a model to use for a task (success); the representative case is existing sessions of one project (evaluation-cases). All catalog tags except repeatable-quality were confirmed absent. · Source .discovery/model-effort-comparison/baseline.md, decisions decision-stakeholder-audience, decision-success-outcome, decision-evaluation-cases, decision-acceptance-owner · Dimensions `stakeholders`, `success`, `evaluation-cases`, `acceptance-owner`
 
 ### Findings
@@ -87,7 +87,7 @@ No open questions recorded.
 
 ## Discovery readiness report
 
-**Ready**
+**Not ready**
 
 - **Pass** · `purpose` · A supported decision covers the dimension. · `decision-classification-inherited`
 - **Pass** · `scope` · A supported decision covers the dimension. · `decision-bands-percentile`, `decision-headline-index`, `decision-band-def`
@@ -99,11 +99,11 @@ No open questions recorded.
 - **Excluded** · `accessible-task-completion` · The dimension is inapplicable.
 - **Excluded** · `authority` · The dimension is inapplicable.
 - **Excluded** · `information-handling` · The dimension is inapplicable.
-- **Pass** · `baseline-review` · Template `general` · The stakeholder reviewed the discovery baseline and confirmed it reflects the intended calibration decisions. · `review-baseline-stakeholder`
-- **Pass** · `evaluation-plan-review` · Template `evaluation` · The acceptance owner reviewed the evidence and acceptance criteria and accepted them as sufficient. · `review-evaluation-plan`
+- **Block** · `baseline-review` · Template `general` · The recorded review is stale for this discovery subject. · `review-baseline-stakeholder`
+- **Block** · `evaluation-plan-review` · Template `evaluation` · The recorded review is stale for this discovery subject. · `review-evaluation-plan`
 - **Excluded** · `information-handling-approval` · Template `security` · The criterion is inapplicable.
 
 ### Recorded assessments, reviews, and approvals
 
-- `review-baseline-stakeholder` · `baseline-review` · passed · current subject · andrey.berezin (`stakeholder`) · stakeholder review of the baseline in this OpenCode session, 2026-12-05 · The stakeholder reviewed the discovery baseline and confirmed it reflects the intended calibration decisions.
-- `review-evaluation-plan` · `evaluation-plan-review` · passed · current subject · andrey.berezin (`acceptance-owner`) · acceptance-owner review of the baseline in this OpenCode session, 2026-12-05 · The acceptance owner reviewed the evidence and acceptance criteria and accepted them as sufficient.
+- `review-baseline-stakeholder` · `baseline-review` · passed · earlier subject · andrey.berezin (`stakeholder`) · stakeholder review of the baseline in this OpenCode session, 2026-12-05 · The stakeholder reviewed the discovery baseline and confirmed it reflects the intended calibration decisions.
+- `review-evaluation-plan` · `evaluation-plan-review` · passed · earlier subject · andrey.berezin (`acceptance-owner`) · acceptance-owner review of the baseline in this OpenCode session, 2026-12-05 · The acceptance owner reviewed the evidence and acceptance criteria and accepted them as sufficient.
