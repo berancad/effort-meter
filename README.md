@@ -69,6 +69,22 @@
 `.opencode/commands/effort.md`; её shell-блок выполняется вне потока разрешений
 инструментов, поэтому аргументы должны быть доверенными.
 
+### `/effort-bench` — контролируемый прогон
+
+Запуск харнесса `run` прямо из TUI: одна задача прогоняется по выбранным моделям,
+затем строится контролируемый отчёт.
+
+```text
+/effort-bench --task tasks/fix-bug.md --models anthropic/claude-x,openai/gpt-y
+/effort --basis controlled --task fix-bug --stdout   # отчёт по прогонам
+```
+
+Команда — тонкий слой над ядром (`.opencode/commands/effort-bench.md`): она вызывает
+`./effort-meter.mjs run --stdout`, а остальные аргументы (`--task`, `--models`, `--ref`,
+`--timeout`, `--keep-workspaces`, `--controls-dir`, ...) пробрасывает как есть. Модели
+можно задать во frontmatter файла задачи. Требование `--task` и код возврата `2` при
+ошибке ввода проверяет ядро, а не команда.
+
 ### Глобальная установка
 
 Чтобы `/effort` работал из любого проекта, есть копия команды в глобальном каталоге
@@ -78,8 +94,10 @@ shell-блок выполняется в каталоге активного п�
 
 ```bash
 mkdir -p ~/.config/opencode/commands
-sed 's#\./effort-meter\.mjs#"$HOME/Documents/effort-meter/effort-meter.mjs"#g' \
-  .opencode/commands/effort.md > ~/.config/opencode/commands/effort.md
+for c in effort effort-bench; do
+  sed 's#\./effort-meter\.mjs#"$HOME/Documents/effort-meter/effort-meter.mjs"#g' \
+    ".opencode/commands/$c.md" > "$HOME/.config/opencode/commands/$c.md"
+done
 ```
 
 Проектная команда имеет приоритет над глобальной, поэтому в этом репозитории `/effort`
