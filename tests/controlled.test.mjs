@@ -289,3 +289,33 @@ test('010/US1: смена коммита не смешивает прогоны 
   assert.equal(after.runs.length, 1, 'новый прогон не добавлен');
   assert.equal(after.task.commit, first.task.commit, 'манифест не перезаписан');
 });
+
+// 011/US1: имя из frontmatter очищается, запись не выходит за каталог прогонов.
+test('011/US1: имя задачи из frontmatter не выводит манифест из каталога прогонов', (t) => {
+  const s = setup(t);
+  // Опасное имя — во frontmatter, безопасное — в имени файла.
+  const taskFile = path.join(s.controlsDir, 'safe-task.md');
+  fs.writeFileSync(taskFile, '---\nname: ../../evil\nref: HEAD\n---\nСделай маленькое дело и добавь тест.\n');
+
+  const r = runCli([
+    'run', '--task', taskFile, '--models', 'prov/a', '--db', s.fx.dbPath,
+    '--repo', s.repo, '--opencode', s.opencode, '--controls-dir', s.controlsDir,
+  ]);
+  assert.equal(r.code, 0, r.stderr);
+
+  const json = fs.readdirSync(s.controlsDir).filter((f) => f.endsWith('.json'));
+  assert.deepEqual(json, ['..-..-evil.json'], 'имя очищено slugify и лежит внутри каталога');
+  assert.ok(!fs.existsSync(path.join(s.controlsDir, '..', 'evil.json')), 'наружу ничего не пишется');
+});
+
+// 011/US2: явный путь OpenCode без файла — ошибка, а не тихая подмена бинаря.
+test('011/US2: несуществующий --opencode даёт код 2 и не подменяется бинарём', (t) => {
+  const s = setup(t);
+  const r = runCli([
+    'run', '--task', s.task, '--models', 'prov/a', '--db', s.fx.dbPath,
+    '--repo', s.repo, '--opencode', '/nope/opencode-cli', '--controls-dir', s.controlsDir,
+  ]);
+  assert.equal(r.code, 2, r.stdout);
+  assert.match(r.stderr, /opencode/i);
+  assert.ok(!fs.existsSync(path.join(s.controlsDir, 'demo-task.json')), 'манифест не создан');
+});

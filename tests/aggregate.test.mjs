@@ -464,3 +464,45 @@ test('010/US2: 130 000 сессий — границы окна считаютс
   assert.equal(r.window.first, 1_000, 'first = минимум time_created');
   assert.equal(r.window.last, 1_000 + (N - 1) + 1_000, 'last = максимум time_updated');
 });
+
+// 011/US3: проект находится, только если каталог запуска внутри его worktree.
+test('011/US3: подкаталог проекта находит проект, общий предок — нет', (t) => {
+  const fx = writeFixture({
+    projects: [
+      { id: 'pa', worktree: '/tmp/proj-a', name: 'proj-a' },
+      { id: 'pb', worktree: '/tmp/proj-b', name: 'proj-b' },
+    ],
+    sessions: [
+      { id: 's1', projectId: 'pa', timeCreated: 2_000, directory: '/tmp/proj-a' },
+      { id: 's2', projectId: 'pb', timeCreated: 3_000, directory: '/tmp/proj-b' },
+    ],
+    messages: [],
+  });
+  t.after(() => fx.cleanup());
+
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const sub = resolveProject(db, '/tmp/proj-a/sub');
+    assert.deepEqual(sub.project.ids, ['pa'], 'подкаталог находит свой проект');
+    assert.equal(sub.project.name, 'proj-a');
+
+    const ancestor = resolveProject(db, '/tmp');
+    assert.equal(ancestor.project.viaFallback, true, 'общий предок не подмешивает проект');
+    assert.deepEqual(ancestor.project.ids, []);
+  } finally {
+    db.close();
+  }
+});
+
+// 011/US4: внутренняя деталь сессий не несёт мёртвого поля title.
+test('011/US4: sessionsDetail не содержит поле title', (t) => {
+  const fx = writeFixture({
+    sessions: [{ id: 's1' }],
+    messages: [{ id: 'm1', sessionId: 's1' }],
+  });
+  t.after(() => fx.cleanup());
+
+  const r = build(fx, { internal: true });
+  assert.ok(r.sessionsDetail.length >= 1);
+  for (const s of r.sessionsDetail) assert.ok(!('title' in s), 'нет мёртвого title');
+});
