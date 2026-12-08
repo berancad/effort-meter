@@ -19,6 +19,9 @@ import path from 'node:path';
 import os from 'node:os';
 import { pathToFileURL } from 'node:url';
 
+// Дефолт таймаута одного контролируемого прогона (режим run / `/effort-bench`): 1 час.
+const DEFAULT_RUN_TIMEOUT_SEC = 3600;
+
 // ---------------------------------------------------------------------------
 // Аргументы командной строки
 // ---------------------------------------------------------------------------
@@ -57,7 +60,7 @@ const HELP = `Effort Meter (effort-meter) — отчёт об усилиях м�
   --ref <gitref>     Ref старта (по умолчанию: frontmatter ref или HEAD)
   --repo <dir>       Репозиторий для worktree (по умолчанию: --project или cwd)
   --opencode <path>  Исполняемый файл OpenCode (иначе env EFFORT_METER_OPENCODE, PATH)
-  --timeout <сек>    Таймаут одного прогона (по умолчанию: 900)
+  --timeout <сек>    Таймаут одного прогона (по умолчанию: ${DEFAULT_RUN_TIMEOUT_SEC})
   --concurrency <n>  Число параллельных прогонов, целое ≥ 1 (по умолчанию: по числу моделей)
   --keep-workspaces  Не удалять рабочие пространства прогонов
 
@@ -982,7 +985,7 @@ async function runControlled(opts, deps = {}) {
   const opencode = deps.resolveOpencode ? deps.resolveOpencode(opts.opencode) : resolveOpencode(opts.opencode);
   const repo = path.resolve(opts.repo || task.repo || opts.project || process.cwd());
   const ref = opts.ref || task.ref || 'HEAD';
-  const timeoutSec = opts.timeout ?? task.timeoutSec ?? 900;
+  const timeoutSec = opts.timeout ?? task.timeoutSec ?? DEFAULT_RUN_TIMEOUT_SEC;
   const commit = deps.resolveGitRef ? deps.resolveGitRef(repo, ref) : resolveGitRef(repo, ref);
   const controlsDir = path.resolve(opts.controlsDir || 'reports/controlled');
   const manifestFile = path.join(controlsDir, `${task.name}.json`);
@@ -1984,6 +1987,7 @@ export {
   loadManifest,
   saveManifest,
   resolveManifestFile,
+  DEFAULT_RUN_TIMEOUT_SEC,
   runControlled,
   buildControlledReport,
   renderControlledMarkdown,

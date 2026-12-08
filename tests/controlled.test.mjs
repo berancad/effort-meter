@@ -142,6 +142,18 @@ test('US3: --keep-workspaces сохраняет рабочие простран�
   assert.equal(fs.readdirSync(wtRoot).length, 1);
 });
 
+test('008: --timeout обрывает долгий прогон ошибкой «таймаут Nс»', (t) => {
+  const s = setup(t);
+  process.env.EFFORT_METER_FAKE_DELAY_MS = '3000';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_DELAY_MS; });
+
+  const r = runHarness(s, ['--models', 'prov/slow', '--timeout', '1', '--stdout']);
+  assert.equal(r.code, 0, r.stderr);
+  const run = manifest(s).runs[0];
+  assert.equal(run.status, 'failed');
+  assert.equal(run.error, 'таймаут 1с');
+});
+
 // ---------------------------------------------------------------------------
 // Фича 007: параллельные прогоны (--concurrency) и отмена SIGINT
 // ---------------------------------------------------------------------------

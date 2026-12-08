@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { runCli } from './helpers/run-cli.mjs';
 import { writeFixture } from './helpers/fixture.mjs';
-import { parseArgs } from '../effort-meter.mjs';
+import { parseArgs, DEFAULT_RUN_TIMEOUT_SEC } from '../effort-meter.mjs';
 
 function today() {
   return new Date().toISOString().slice(0, 10);
@@ -171,6 +171,13 @@ test('003: --help описывает контролируемые прогоны
   assert.match(r.stdout, /run/);
   assert.match(r.stdout, /--opencode <path>/);
   assert.match(r.stdout, /контролируемая/);
+});
+
+test('008: дефолт таймаута прогона — 1 час', () => {
+  assert.equal(DEFAULT_RUN_TIMEOUT_SEC, 3600);
+  const r = runCli(['--help']);
+  assert.equal(r.code, 0);
+  assert.match(r.stdout, /--timeout <сек>.*по умолчанию: 3600/);
 });
 
 test('007/US3: --concurrency разбирается как целое', () => {

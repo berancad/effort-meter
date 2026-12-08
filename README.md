@@ -149,7 +149,8 @@ worktree от того же ref, свои сессии, свой таймаут.
 
 Опции режима `run`: `--models`/`-m` (`--model` можно повторять), `--ref`, `--repo`,
 `--opencode <path>` (иначе `EFFORT_METER_OPENCODE`, затем `PATH`, затем путь приложения
-macOS), `--timeout <сек>`, `--concurrency <n>`, `--controls-dir`.
+macOS), `--timeout <сек>` (по умолчанию 3600 — один час; переопределяют флаг или
+frontmatter `timeout`), `--concurrency <n>`, `--controls-dir`.
 
 SIGINT во время `run` отменяет текущие прогоны (статус `cancelled`), больше не
 запускает оставшиеся модели, сохраняет манифест и возвращает код `130`.
