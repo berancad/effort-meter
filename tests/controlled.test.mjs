@@ -270,3 +270,22 @@ test('007/US3: провал всех параллельных прогонов �
   assert.equal(m.runs.length, 3);
   assert.ok(m.runs.every((run) => run.status === 'failed' && run.exitCode === 3));
 });
+
+test('010/US1: смена коммита не смешивает прогоны на разных версиях', (t) => {
+  const s = setup(t);
+  assert.equal(runHarness(s, ['--models', 'prov/a']).code, 0);
+  const first = manifest(s);
+  assert.match(first.task.commit, /^[0-9a-f]{40}$/, 'коммит зафиксирован в манифесте');
+
+  // Тот же файл задачи и ref `HEAD`, но репозиторий ушёл на новый коммит.
+  const git = spawnSync('git', ['-C', s.repo, 'commit', '--allow-empty', '-q', '-m', 'next'], { encoding: 'utf8' });
+  assert.equal(git.status, 0, git.stderr);
+
+  const r = runHarness(s, ['--models', 'prov/a']);
+  assert.equal(r.code, 2, r.stderr);
+  assert.match(r.stderr, /ref|коммит/i);
+
+  const after = manifest(s);
+  assert.equal(after.runs.length, 1, 'новый прогон не добавлен');
+  assert.equal(after.task.commit, first.task.commit, 'манифест не перезаписан');
+});

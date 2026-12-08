@@ -740,8 +740,10 @@ function aggregate(db, project, opts) {
     idleSkipped: modelList.reduce((n, m) => n + m.idleSkipped, 0),
   };
 
-  const first = sessions.length ? Math.min(...sessions.map((s) => s.time_created)) : null;
-  const last = sessions.length ? Math.max(...sessions.map((s) => s.time_updated)) : null;
+  // reduce, а не Math.min(...arr): раскрытие большого массива в аргументы упирается
+  // в лимит стека и роняет отчёт на выборках в сотни тысяч сессий.
+  const first = sessions.length ? sessions.reduce((m, s) => Math.min(m, s.time_created), Infinity) : null;
+  const last = sessions.length ? sessions.reduce((m, s) => Math.max(m, s.time_updated), -Infinity) : null;
 
   const allActions = [...tasks.values()].map((t) => t.actions).sort((a, b) => a - b);
 
@@ -998,8 +1000,20 @@ async function runControlled(opts, deps = {}) {
     throw new Error(`текст задачи изменился (sha256 ${existing.task.sha256.slice(0, 12)} → ${task.sha256.slice(0, 12)}); ` +
       `задайте новое имя задачи или очистите ${manifestFile}`);
   }
+  // Прогоны одной задачи должны быть на одном коммите: иначе отчёт сравнивает модели
+  // на разных версиях кода. Для манифестов без `commit` коммит доказать нельзя — тогда
+  // сравниваем строку ref (консервативно).
+  if (existing && Array.isArray(existing.runs) && existing.runs.length) {
+    const prev = existing.task || {};
+    const movedCommit = prev.commit && prev.commit !== commit;
+    const movedRef = !prev.commit && prev.ref && prev.ref !== ref;
+    if (movedCommit || movedRef) {
+      throw new Error(`ref задачи изменился (${prev.ref}@${String(prev.commit || '?').slice(0, 12)} → ${ref}@${commit.slice(0, 12)}); ` +
+        `прогоны на разных коммитах нельзя сравнивать; задайте новое имя задачи или очистите ${manifestFile}`);
+    }
+  }
   const manifest = existing || { version: 1, task: {}, runs: [] };
-  manifest.task = { name: task.name, file: task.file, sha256: task.sha256, ref, repo };
+  manifest.task = { name: task.name, file: task.file, sha256: task.sha256, ref, repo, commit };
 
   // По умолчанию параллельность равна числу моделей: все прогоны стартуют сразу.
   // Флаг и frontmatter ограничивают пул; снизу — 1, сверху — число моделей.

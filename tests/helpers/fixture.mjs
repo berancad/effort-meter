@@ -57,6 +57,9 @@ export function writeFixture({
   const projectList = projects && projects.length ? projects : (project ? [project] : []);
   const primary = projectList[0] ?? null;
   try {
+    // Одна транзакция на всю фикстуру: без неё большие фикстуры (сотни тысяч строк)
+    // собираются минуты из-за автокоммита на каждый INSERT.
+    db.exec('BEGIN');
     db.exec(SCHEMA);
     if (!withProjectTable) db.exec('DROP TABLE project');
     if (!withPartsTable) db.exec('DROP TABLE session_part');
@@ -136,6 +139,7 @@ export function writeFixture({
         );
       }
     }
+    db.exec('COMMIT');
   } finally {
     db.close();
   }
