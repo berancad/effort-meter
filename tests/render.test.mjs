@@ -245,3 +245,27 @@ test('005/US3: отчёт по всем проектам несёт област
   assert.equal(json.window.scope, 'day');
   assert.ok(json.models.every((m) => ['prov/model-a', 'prov/model-b'].includes(m.key)));
 });
+
+// 009: медиана токенов на задачу в главной таблице (единица и атрибуция — как у действий).
+test('009/US1: главная таблица несёт медиану токенов на задачу', (t) => {
+  const { fx, result } = build();
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  for (const body of [md, html]) {
+    assert.match(body, /медиана токенов\/задача/, 'заголовок колонки токенов/задача');
+  }
+
+  // Задача s1 (+субагент s2) доминируется model-a: 100+20 + 50+10 + 30+5 = 215.
+  const a = result.modelsByEffort.find((m) => m.key === 'prov/model-a');
+  assert.equal(a.medTokens, 215, 'токены задачи = input+output+reasoning, включая субагента');
+  assert.match(md, /\| 215 \|/);
+  assert.match(html, /215/);
+
+  const json = JSON.parse(JSON.stringify(result));
+  assert.equal(json.modelsByEffort.find((m) => m.key === 'prov/model-a').medTokens, 215);
+
+  const b = result.modelsByEffort.find((m) => m.key === 'prov/model-b');
+  assert.equal(b.medTokens, 0, 'модель без задач — 0');
+});

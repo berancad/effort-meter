@@ -121,7 +121,7 @@
     },
     "model": {
       "type": "object",
-      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "effortIndex", "effortBand", "effortPercentile"],
+      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "medTokens", "effortIndex", "effortBand", "effortPercentile"],
       "properties": {
         "key": { "type": "string" },
         "provider": { "type": ["string", "null"] },
@@ -136,6 +136,7 @@
         "taskCount": { "type": "integer", "minimum": 0 },
         "medActions": { "type": "integer", "minimum": 0 },
         "p90Actions": { "type": "integer", "minimum": 0 },
+        "medTokens": { "type": "integer", "minimum": 0 },
         "effortIndex": { "type": "integer", "minimum": 0, "maximum": 100 },
         "effortBand": { "enum": ["light", "moderate", "heavy", "veryheavy", null] },
         "effortPercentile": { "type": "integer", "minimum": 0, "maximum": 100 }
