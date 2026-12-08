@@ -129,6 +129,33 @@ test('US1: действия прогона включают субагентов
   assert.ok(run.actions >= 5, `действия включают субагента: ${run.actions}`);
 });
 
+test('US3: шапка считает провалы по статусу прогонов, K подставлен в «Как читать цифры»', (t) => {
+  const s = setup(t);
+  // prov/a: ok, но 2 инструмента с ошибкой; prov/b: failed (exit 1), сессия при этом есть.
+  process.env.EFFORT_METER_FAKE_PLAN = JSON.stringify({
+    'prov/a': { steps: 2, tools: ['read', 'write'], failed: 2 },
+  });
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_PLAN; });
+  assert.equal(runHarness(s, ['--models', 'prov/a']).code, 0);
+
+  process.env.EFFORT_METER_FAKE_EXIT = '1';
+  t.after(() => { delete process.env.EFFORT_METER_FAKE_EXIT; });
+  assert.equal(runHarness(s, ['--models', 'prov/b']).code, 0);
+
+  const out = path.join(tempDir(t), 'c.json');
+  assert.equal(reportCli(s, ['--format', 'json', '--out', out]).code, 0);
+  const j = JSON.parse(fs.readFileSync(out, 'utf8'));
+  assert.equal(j.totals.runs, 2);
+  assert.equal(j.totals.ok, 1);
+  assert.equal(j.totals.failed, 1, 'failed — число провалившихся прогонов, а не ошибок инструментов');
+  assert.equal(j.totals.failedCalls, 2, 'failedCalls — суммарные ошибки инструментов');
+
+  const md = reportCli(s, ['--stdout']);
+  assert.match(md.stdout, /Прогонов: 2 \(ok: 1, failed: 1, incomplete: 0, cancelled: 0\)/);
+  assert.match(md.stdout, /K = 42/);
+  assert.doesNotMatch(md.stdout, /\$\{r\./, 'в отчёте нет неразвёрнутых шаблонов');
+});
+
 test('US1: без манифеста контролируемый отчёт даёт код 2 с подсказкой', (t) => {
   const s = setup(t);
   const r = reportCli(s);

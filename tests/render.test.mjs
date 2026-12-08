@@ -186,6 +186,7 @@ test('004/US3: README и «Как читать цифры» называют K=4
     assert.match(body, /a\+42|K = 42|K=42/, 'формула должна нести K=42');
     assert.match(body, /квартил/i, 'уровни должны описываться как квартили');
     assert.match(body, /перцентил/i);
+    assert.doesNotMatch(body, /\$\{r\./, 'в отчёте нет неразвёрнутых шаблонов');
   }
   const readme = fs.readFileSync(new URL('../README.md', import.meta.url), 'utf8');
   assert.match(readme, /K=42/);

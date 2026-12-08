@@ -1182,7 +1182,7 @@ function buildControlledReport(db, manifest, opts, manifestFile) {
     sessions: runs.reduce((n, r) => n + r.sessionCount, 0),
     steps: runs.reduce((n, r) => n + r.steps, 0),
     toolCalls: runs.reduce((n, r) => n + r.toolCalls, 0),
-    failed: runs.reduce((n, r) => n + r.failed, 0),
+    failedCalls: runs.reduce((n, r) => n + r.failed, 0),
     generationMs: runs.reduce((n, r) => n + r.generationMs, 0),
     idleSkipped: runs.reduce((n, r) => n + r.idleSkipped, 0),
     tokens: runs.reduce((acc, r) => { addTokens(acc, r.tokens); return acc; }, emptyTokens()),
@@ -1322,7 +1322,7 @@ function renderMarkdown(r) {
   L.push('## Как читать цифры');
   L.push('');
   L.push('- **Основа** — все цифры *наблюдательные*: реальные сессии одного проекта, без контролируемых прогонов одной задачи.');
-  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на задачу**, где задача — это сессия-родитель с субагентами, а действия = вызовы инструментов + шаги. Кривая абсолютная (`K = ${r.effort.referenceK}` по умолчанию), поэтому число сравнимо между прогонами; `--effort-k` меняет середину шкалы. **Уровни** — квартили позиции модели в отчёте (Слабый / Умеренный / Тяжёлый / Очень тяжёлый); рядом — число перцентиля, например «Тяжёлый · топ 50 %».');
+  L.push(`- **Effort Index** — \`100·a/(a+K)\` по **действиям на задачу**, где задача — это сессия-родитель с субагентами, а действия = вызовы инструментов + шаги. Кривая абсолютная (\`K = ${r.effort.referenceK}\` по умолчанию), поэтому число сравнимо между прогонами; \`--effort-k\` меняет середину шкалы. **Уровни** — квартили позиции модели в отчёте (Слабый / Умеренный / Тяжёлый / Очень тяжёлый); рядом — число перцентиля, например «Тяжёлый · топ 50 %».`);
   L.push('- **Время** — сумма длительностей ходов модели (`created → completed` по ответам ассистента), то есть время на выдачу ответа, а не календарный интервал сессии.');
   L.push(`- **Простои** — ходы длиннее ${r.spanCapMinutes} мин отбрасываются как простой (сон, зависшая локация); увеличьте через \`--span-cap\`.`);
   L.push('- **Ошибки** — вызовы инструментов со статусом `error`, доля от всех вызовов; `running` отдельно учитывается как «незавершённые».');
@@ -1687,7 +1687,7 @@ function renderControlledMarkdown(r) {
   L.push('## Итого');
   L.push('');
   L.push(`По **${totals.runs}** прогонам: **${fmtInt(totals.steps)}** шагов · **${fmtInt(totals.toolCalls)}** вызовов ` +
-    `(**${fmtInt(totals.failed)}** с ошибкой, ${pct(totals.failed, totals.toolCalls).toFixed(1)}%) · ` +
+    `(**${fmtInt(totals.failedCalls)}** с ошибкой, ${pct(totals.failedCalls, totals.toolCalls).toFixed(1)}%) · ` +
     `**${fmtDuration(totals.generationMs)}** чистого времени · ` +
     `**${fmtInt(totals.tokens.input + totals.tokens.output + totals.tokens.reasoning)}** токенов.`);
   L.push('');
@@ -1695,7 +1695,7 @@ function renderControlledMarkdown(r) {
   L.push('## Как читать цифры');
   L.push('');
   L.push('- **Основа** — цифры **контролируемые**: одна задача, один ref, чистый worktree на каждый прогон.');
-  L.push('- **Effort Index** — `100·a/(a+K)` по **действиям на прогон**, где действия = вызовы инструментов + шаги, включая субагентов прогона. `K = ${r.effort.referenceK}` по умолчанию; **уровни** — квартили позиции модели в отчёте (Слабый / Умеренный / Тяжёлый / Очень тяжёлый), рядом — число перцентиля.');
+  L.push(`- **Effort Index** — \`100·a/(a+K)\` по **действиям на прогон**, где действия = вызовы инструментов + шаги, включая субагентов прогона. \`K = ${r.effort.referenceK}\` по умолчанию; **уровни** — квартили позиции модели в отчёте (Слабый / Умеренный / Тяжёлый / Очень тяжёлый), рядом — число перцентиля.`);
   L.push('- **Прогон** — однократное исполнение задачи одной моделью; повторные прогоны одной модели агрегируются (медиана действий, суммы).');
   L.push('- **Провалы** — `failed`/`incomplete`/`cancelled` прогоны перечислены и не подменяют валидные; модель без валидных прогонов — «нет данных».');
   L.push('- **Время** — активные интервалы ответов модели; ходы длиннее `--span-cap` отбрасываются как простой.');
@@ -1826,7 +1826,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   H.push('</tbody></table></div></section>');
 
   H.push('<section><h2>Итого</h2>');
-  H.push(`<p>По <strong>${totals.runs}</strong> прогонам: <strong>${fmtInt(totals.steps)}</strong> шагов · <strong>${fmtInt(totals.toolCalls)}</strong> вызовов (<strong>${fmtInt(totals.failed)}</strong> с ошибкой, ${pct(totals.failed, totals.toolCalls).toFixed(1)}%) · <strong>${fmtDuration(totals.generationMs)}</strong> времени · <strong>${fmtInt(totals.tokens.input + totals.tokens.output + totals.tokens.reasoning)}</strong> токенов.</p>`);
+  H.push(`<p>По <strong>${totals.runs}</strong> прогонам: <strong>${fmtInt(totals.steps)}</strong> шагов · <strong>${fmtInt(totals.toolCalls)}</strong> вызовов (<strong>${fmtInt(totals.failedCalls)}</strong> с ошибкой, ${pct(totals.failedCalls, totals.toolCalls).toFixed(1)}%) · <strong>${fmtDuration(totals.generationMs)}</strong> времени · <strong>${fmtInt(totals.tokens.input + totals.tokens.output + totals.tokens.reasoning)}</strong> токенов.</p>`);
   H.push('</section>');
 
   H.push('<section><h2>Как читать цифры</h2><ul class="notes">');
