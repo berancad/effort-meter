@@ -450,3 +450,17 @@ test('005/US3: --scope all без окна и с окном отбирает п�
     db.close();
   }
 });
+
+// 010/US2: границы окна считаются без Math.min(...arr) — большая выборка не роняет отчёт.
+test('010/US2: 130 000 сессий — границы окна считаются без переполнения стека', (t) => {
+  const N = 130_000;
+  const sessions = [];
+  for (let i = 0; i < N; i++) sessions.push({ id: `s${i}`, timeCreated: 1_000 + i });
+  const fx = writeFixture({ sessions, messages: [], parts: [] });
+  t.after(() => fx.cleanup());
+
+  const r = build(fx);
+  assert.equal(r.totals.sessions, N);
+  assert.equal(r.window.first, 1_000, 'first = минимум time_created');
+  assert.equal(r.window.last, 1_000 + (N - 1) + 1_000, 'last = максимум time_updated');
+});
