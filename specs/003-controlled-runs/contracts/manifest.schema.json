@@ -16,7 +16,8 @@
         "file": { "type": "string" },
         "sha256": { "type": "string" },
         "ref": { "type": "string" },
-        "repo": { "type": "string" }
+        "repo": { "type": "string" },
+        "commit": { "type": "string" }
       }
     },
     "runs": {
