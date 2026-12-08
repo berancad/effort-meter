@@ -376,9 +376,10 @@ function resolveProject(db, dir) {
     return { project: shape(withSessions.length ? withSessions : exact) };
   }
 
-  const candidates = rows.filter(
-    (r) => abs.startsWith(r.worktree + path.sep) || r.worktree.startsWith(abs + path.sep),
-  );
+  // Проект находим, только если каталог запуска лежит внутри его worktree («запуск из
+  // подкаталога»). Обратное направление (cwd — общий предок проектов) неоднозначно:
+  // молча брать проект по числу сессий нельзя, для сводки по проектам есть --scope all.
+  const candidates = rows.filter((r) => abs.startsWith(r.worktree + path.sep));
   if (candidates.length) return { project: shape(candidates) };
 
   return {
@@ -509,7 +510,6 @@ function aggregate(db, project, opts) {
       sessionStats.set(id, {
         id,
         parentId: row?.parent_id ?? null,
-        title: row?.title ?? null,
         steps: 0,
         toolCalls: 0,
         failed: 0,
@@ -797,7 +797,10 @@ function readTaskFile(file) {
   const { meta, body } = parseFrontmatter(raw);
   const text = body.trim();
   if (!text) throw new Error(`Файл задачи пуст (нет текста задания): ${file}`);
-  const name = meta.name || slugify(path.basename(file).replace(/\.[^.]+$/, '')) || 'task';
+  // Имя из frontmatter очищаем так же, как запасное: иначе `name: ../../x` уводит путь
+  // манифеста и worktree за пределы каталога прогонов. `.`/`..` slugify пропускает.
+  let name = slugify(meta.name || path.basename(file).replace(/\.[^.]+$/, ''));
+  if (name === '.' || name === '..') name = 'task';
   const models = (meta.models || '')
     .split(',').map((s) => s.trim()).filter(Boolean);
   const timeoutSec = /^\d+$/.test(meta.timeout || '') ? Number.parseInt(meta.timeout, 10) : null;
@@ -816,20 +819,21 @@ function readTaskFile(file) {
 }
 
 function resolveOpencode(explicit) {
-  const candidates = [];
-  if (explicit) candidates.push(explicit);
-  if (process.env.EFFORT_METER_OPENCODE) candidates.push(process.env.EFFORT_METER_OPENCODE);
-  candidates.push('opencode');
-  candidates.push('/Applications/OpenCode.app/Contents/Resources/opencode-cli');
-  for (const c of candidates) {
-    if (!c) continue;
-    if (c.includes(path.sep)) {
-      if (fs.existsSync(c)) return c;
-    } else {
-      const r = spawnSync('which', [c], { encoding: 'utf8' });
-      if (r.status === 0 && r.stdout.trim()) return r.stdout.trim();
-    }
+  const find = (c) => {
+    if (c.includes(path.sep)) return fs.existsSync(c) ? c : null;
+    const r = spawnSync('which', [c], { encoding: 'utf8' });
+    return r.status === 0 && r.stdout.trim() ? r.stdout.trim() : null;
+  };
+  // Явный выбор (флаг или переменная) не подменяем автопоиском: иначе опечатка в пути
+  // тихо запускает другой бинарь с другими версией и флагами.
+  const requested = explicit || process.env.EFFORT_METER_OPENCODE;
+  if (requested) {
+    const found = find(requested);
+    if (!found) throw new Error(`OpenCode CLI не найден по заданному пути: ${requested}`);
+    return found;
   }
+  const found = find('opencode') || find('/Applications/OpenCode.app/Contents/Resources/opencode-cli');
+  if (found) return found;
   throw new Error('OpenCode CLI не найден: задайте --opencode <путь> или EFFORT_METER_OPENCODE');
 }
 
