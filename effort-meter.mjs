@@ -702,13 +702,17 @@ function aggregate(db, project, opts) {
   const effortK = Number.isFinite(opts.effortK) && opts.effortK > 0 ? opts.effortK : 42;
 
   for (const m of modelList) {
-    const actions = tasks.size
-      ? [...tasks.values()].filter((t) => t.model === m.key).map((t) => t.actions).sort((a, b) => a - b)
-      : [];
+    const mine = tasks.size ? [...tasks.values()].filter((t) => t.model === m.key) : [];
+    const actions = mine.map((t) => t.actions).sort((a, b) => a - b);
     m.taskActions = actions;
     m.taskCount = actions.length;
     m.medActions = Math.round(quantile(actions, 0.5));
     m.p90Actions = Math.round(quantile(actions, 0.9));
+    // Токены на задачу — та же единица и атрибуция, что у действий; без кэша.
+    m.medTokens = Math.round(quantile(
+      mine.map((t) => t.tokens.input + t.tokens.output + t.tokens.reasoning).sort((a, b) => a - b),
+      0.5,
+    ));
     m.effortIndex = effortIndex(m.medActions, effortK);
   }
   // Пересортировка моделей по усилию для главного вида.
@@ -1245,12 +1249,14 @@ function renderMarkdown(r) {
   L.push(`Одно число на модель: **${r.effort.unit}**, шкала \`100·a/(a+${r.effort.referenceK})\`, уровни — квартили позиции в отчёте (${BAND_LIST}), рядом — перцентиль.`);
   L.push(`В выборке: **${fmtInt(r.effort.tasksInScope)}** задач · медиана **${fmtInt(r.effort.medianActions)}** действий на задачу · p90 **${fmtInt(r.effort.p90Actions)}**.`);
   L.push('');
-  L.push('| модель | Effort | | уровень | задач | медиана действий/задача | p90 | ошибки % |');
-  L.push('|---|---:|:--|:--|---:|---:|---:|---:|');
+  L.push('| модель | Effort | | уровень | задач | медиана действий/задача | p90 | медиана токенов/задача | | ошибки % |');
+  L.push('|---|---:|:--|:--|---:|---:|---:|---:|---:|---:|');
+  const maxMedTokens = Math.max(0, ...r.modelsByEffort.map((m) => m.medTokens || 0));
   for (const m of r.modelsByEffort) {
     const thin = m.taskCount > 0 && m.taskCount < 3 ? '*' : '';
+    const tokBar = bar(maxMedTokens > 0 ? (100 * m.medTokens) / maxMedTokens : 0);
     L.push(`| \`${m.key}\`${thin} | **${m.effortIndex}** | \`${bar(m.effortIndex)}\` | ${bandCell(m)} | ` +
-      `${m.taskCount} | ${fmtInt(m.medActions)} | ${fmtInt(m.p90Actions)} | ${pct(m.tools.failed, m.tools.total).toFixed(1)}% |`);
+      `${m.taskCount} | ${fmtInt(m.medActions)} | ${fmtInt(m.p90Actions)} | ${fmtInt(m.medTokens)} | \`${tokBar}\` | ${pct(m.tools.failed, m.tools.total).toFixed(1)}% |`);
   }
   L.push('');
   L.push('_Effort показывает объём работы, а не качество. Смотрите вместе с «ошибки %» ниже. `*` — меньше 3 задач: ориентировочно._');
@@ -1324,7 +1330,7 @@ function renderMarkdown(r) {
   L.push('- **Атрибуция задачи** — задача целиком засчитывается модели, сделавшей в ней больше всего шагов; работа остальных участников остаётся в суммах по моделям.');
   L.push('- **Code Mode** — вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.');
   L.push('- **Схема** — вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.');
-  L.push('- **Токены** — вход / выход / reasoning, плюс кэш чтение/запись; стоимость намеренно вне рамок.');
+  L.push('- **Токены** — вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно; стоимость намеренно вне рамок. **Токены на задачу** в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).');
   L.push('- **Только чтение** — база открывается с `readOnly: true` и `PRAGMA query_only`; отчёт никогда не пишет в `opencode.db`.');
   L.push('- **Оговорка** — сессии различаются задачей и длиной, поэтому смотрите **Effort Index** (на задачу), а не суммы.');
   L.push('');
@@ -1456,8 +1462,9 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   H.push(`<p>Одно число на модель: <strong>${e(r.effort.unit)}</strong>, шкала <code>100·a/(a+${r.effort.referenceK})</code>, уровни — квартили позиции в отчёте (${BAND_LIST}), рядом — перцентиль.</p>`);
   H.push(`<p class="muted">В выборке: <strong>${fmtInt(r.effort.tasksInScope)}</strong> задач · медиана <strong>${fmtInt(r.effort.medianActions)}</strong> действий на задачу · p90 <strong>${fmtInt(r.effort.p90Actions)}</strong>.</p>`);
   H.push('<div class="tablewrap"><table><thead><tr>');
-  for (const h of ['модель', 'Effort', 'шкала', 'уровень', 'задач', 'медиана действий/задача', 'p90', 'ошибки %']) {
-    H.push(`<th class="${['Effort', 'задач', 'медиана действий/задача', 'p90', 'ошибки %'].includes(h) ? 'num' : ''}">${h}</th>`);
+  const maxMedTokens = Math.max(0, ...r.modelsByEffort.map((m) => m.medTokens || 0));
+  for (const h of ['модель', 'Effort', 'шкала', 'уровень', 'задач', 'медиана действий/задача', 'p90', 'медиана токенов/задача', 'доля', 'ошибки %']) {
+    H.push(`<th class="${['Effort', 'задач', 'медиана действий/задача', 'p90', 'медиана токенов/задача', 'ошибки %'].includes(h) ? 'num' : ''}">${h}</th>`);
   }
   H.push('</tr></thead><tbody>');
   for (const m of r.modelsByEffort) {
@@ -1470,6 +1477,8 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     H.push(`<td class="num">${m.taskCount}</td>`);
     H.push(`<td class="num">${fmtInt(m.medActions)}</td>`);
     H.push(`<td class="num">${fmtInt(m.p90Actions)}</td>`);
+    H.push(`<td class="num">${fmtInt(m.medTokens)}</td>`);
+    H.push(`<td>${bar(maxMedTokens > 0 ? Math.round((100 * m.medTokens) / maxMedTokens) : 0, 'band-neutral')}</td>`);
     H.push(`<td class="num">${pct(m.tools.failed, m.tools.total).toFixed(1)}%</td>`);
     H.push('</tr>');
   }
@@ -1573,7 +1582,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     ['Атрибуция задачи', 'задача целиком засчитывается модели, сделавшей в ней больше всего шагов; работа остальных участников остаётся в суммах по моделям.'],
     ['Code Mode', 'вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.'],
     ['Схема', 'вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.'],
-    ['Токены', 'вход / выход / reasoning, плюс кэш чтение/запись; стоимость намеренно вне рамок.'],
+    ['Токены', 'вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно; стоимость намеренно вне рамок. Токены на задачу в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).'],
     ['Только чтение', 'база открывается с `readOnly: true` и `PRAGMA query_only`; отчёт никогда не пишет в `opencode.db`.'],
     ['Оговорка', 'сессии различаются задачей и длиной, поэтому смотрите <strong>Effort Index</strong> (на задачу), а не суммы.'],
   ];
