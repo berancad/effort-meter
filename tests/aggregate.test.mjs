@@ -506,3 +506,43 @@ test('011/US4: sessionsDetail не содержит поле title', (t) => {
   assert.ok(r.sessionsDetail.length >= 1);
   for (const s of r.sessionsDetail) assert.ok(!('title' in s), 'нет мёртвого title');
 });
+// 012/FR-001/FR-003/FR-005: загрузки скиллов выносятся из other и считаются по модели.
+test('012/FR-001/FR-005: корзина skill и загрузки по модели', (t) => {
+  const fx = writeFixture({
+    sessions: [
+      { id: 's1', timeCreated: 2_000 },
+      { id: 's2', timeCreated: 3_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'skill', input: { id: 'openspec' } },
+      { messageId: 'm1', sessionId: 's1', name: 'skill', input: { id: 'browser' } },
+      { messageId: 'm1', sessionId: 's1', name: 'skill', input: { id: 'browser' } },
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm2', sessionId: 's2', name: 'skill' },
+      { messageId: 'm2', sessionId: 's2', name: 'shell' },
+    ],
+  });
+  t.after(() => fx.cleanup());
+
+  const r = build(fx);
+  const a = r.models.find((m) => m.key === 'prov/model-a');
+  const b = r.models.find((m) => m.key === 'prov/model-b');
+
+  assert.equal(a.tools.buckets.skill, 3, 'три загрузки скиллов');
+  assert.equal(a.tools.buckets.other, 0, 'skill не падает в other');
+  assert.deepEqual(
+    a.skills,
+    [{ id: 'browser', calls: 2 }, { id: 'openspec', calls: 1 }],
+    'сортировка по загрузкам, затем по id',
+  );
+  assert.equal(b.tools.buckets.skill, 1);
+  assert.deepEqual(b.skills, [{ id: 'unknown', calls: 1 }], 'без id — unknown');
+  assert.deepEqual(r.skills, [
+    { id: 'browser', calls: 2 }, { id: 'openspec', calls: 1 }, { id: 'unknown', calls: 1 },
+  ], 'сводка по области');
+  assert.equal(a.tools.buckets.skill + a.tools.buckets.read + a.tools.buckets.other, a.tools.total, 'суммы корзин сходятся');
+});

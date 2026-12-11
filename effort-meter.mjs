@@ -303,11 +303,12 @@ function bucketOf(name) {
     case 'grep': return 'grep';
     case 'glob': return 'glob';
     case 'shell': return 'shell';
+    case 'skill': return 'skill';
     default: return 'other';
   }
 }
 
-const BUCKETS = ['read', 'edit', 'grep', 'glob', 'shell', 'other'];
+const BUCKETS = ['read', 'edit', 'grep', 'glob', 'shell', 'skill', 'other'];
 // Русские подписи корзин инструментов (кроме имён самих инструментов read/edit/...).
 const BUCKET_LABEL = { other: 'прочее' };
 
@@ -538,6 +539,7 @@ function aggregate(db, project, opts) {
         idleSkipped: 0,
         tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
         tools: { total: 0, failed: 0, unfinished: 0, buckets: Object.fromEntries(BUCKETS.map((b) => [b, 0])), names: new Map() },
+        skills: new Map(),
       });
     }
     return models.get(key);
@@ -593,6 +595,7 @@ function aggregate(db, project, opts) {
           embedded.push({
             name: c.name || 'unknown',
             status: c.state?.status || 'unknown',
+            input: c.state?.input,
             metadata: c.state?.metadata,
           });
         }
@@ -609,12 +612,13 @@ function aggregate(db, project, opts) {
     partsByMessage.get(p.message_id).push({
       name: data.name || 'unknown',
       status: data.state?.status || 'unknown',
+      input: data.state?.input,
       metadata: data.state?.metadata,
     });
   }
 
   // Учёт вызова инструмента; Code Mode `execute` разбирается на вложенные.
-  function recordTool(entry, sEntry, name, status) {
+  function recordTool(entry, sEntry, name, status, input) {
     entry.tools.total += 1;
     sEntry.toolCalls += 1;
     if (status === 'error') { entry.tools.failed += 1; sEntry.failed += 1; }
@@ -624,6 +628,11 @@ function aggregate(db, project, opts) {
     sEntry.buckets[b] += 1;
     entry.tools.names.set(name, (entry.tools.names.get(name) || 0) + 1);
     sEntry.names.set(name, (sEntry.names.get(name) || 0) + 1);
+    // Загрузка скилла: id берётся из входа вызова; без него — «unknown».
+    if (name === 'skill') {
+      const id = typeof input?.id === 'string' && input.id ? input.id : 'unknown';
+      entry.skills.set(id, (entry.skills.get(id) || 0) + 1);
+    }
   }
 
   function recordToolEntry(entry, sEntry, tool) {
@@ -631,12 +640,12 @@ function aggregate(db, project, opts) {
       const nested = tool.metadata?.toolCalls;
       if (Array.isArray(nested) && nested.length > 0) {
         for (const call of nested) {
-          recordTool(entry, sEntry, call.tool || 'execute', call.status || 'unknown');
+          recordTool(entry, sEntry, call.tool || 'execute', call.status || 'unknown', call.input);
         }
         return;
       }
     }
-    recordTool(entry, sEntry, tool.name, tool.status);
+    recordTool(entry, sEntry, tool.name, tool.status, tool.input);
   }
 
   for (const [id, meta] of messageMeta) {
@@ -653,6 +662,8 @@ function aggregate(db, project, opts) {
       ...e,
       sessions: [...e.sessions],
       tools: { ...e.tools, names: [...e.tools.names.entries()] },
+      skills: [...e.skills.entries()].map(([id, calls]) => ({ id, calls }))
+        .sort((a, b) => b.calls - a.calls || a.id.localeCompare(b.id)),
     }))
     .sort((a, b) => b.steps - a.steps || b.tools.total - a.tools.total);
 
@@ -740,6 +751,12 @@ function aggregate(db, project, opts) {
     idleSkipped: modelList.reduce((n, m) => n + m.idleSkipped, 0),
   };
 
+  // Скиллы по области отчёта: сумма загрузок по id (та же сортировка, что у модели).
+  const skillTotals = new Map();
+  for (const m of modelList) for (const s of m.skills) skillTotals.set(s.id, (skillTotals.get(s.id) || 0) + s.calls);
+  const skills = [...skillTotals.entries()].map(([id, calls]) => ({ id, calls }))
+    .sort((a, b) => b.calls - a.calls || a.id.localeCompare(b.id));
+
   // reduce, а не Math.min(...arr): раскрытие большого массива в аргументы упирается
   // в лимит стека и роняет отчёт на выборках в сотни тысяч сессий.
   const first = sessions.length ? sessions.reduce((m, s) => Math.min(m, s.time_created), Infinity) : null;
@@ -761,6 +778,7 @@ function aggregate(db, project, opts) {
       p90Actions: Math.round(quantile(allActions, 0.9)),
     },
     totals,
+    skills,
     models: modelList,
     modelsByEffort: byEffort,
     top: opts.top,
@@ -1318,13 +1336,34 @@ function renderMarkdown(r) {
 
   L.push('## Активность инструментов по моделям (вызовы)');
   L.push('');
-  L.push('| модель | read | edit | grep | glob | shell | прочее |');
-  L.push('|---|---:|---:|---:|---:|---:|---:|');
+  L.push('| модель | read | edit | grep | glob | shell | skill | прочее |');
+  L.push('|---|---:|---:|---:|---:|---:|---:|---:|');
   for (const m of r.models) {
     const b = m.tools.buckets;
-    L.push(`| \`${m.key}\` | ${b.read} | ${b.edit} | ${b.grep} | ${b.glob} | ${b.shell} | ${b.other} |`);
+    L.push(`| \`${m.key}\` | ${b.read} | ${b.edit} | ${b.grep} | ${b.glob} | ${b.shell} | ${b.skill} | ${b.other} |`);
   }
   L.push('');
+
+  L.push('## Скиллы');
+  L.push('');
+  if (!r.skills.length) {
+    L.push('_За выбранную область нет загрузок скиллов._');
+    L.push('');
+  } else {
+    L.push('| скилл | загрузок |');
+    L.push('|---|---:|');
+    for (const s of r.skills) L.push(`| \`${s.id}\` | ${fmtInt(s.calls)} |`);
+    L.push('');
+    L.push('Загрузки по моделям:');
+    L.push('');
+    L.push('| модель | скиллы |');
+    L.push('|---|---|');
+    for (const m of r.models) {
+      const cell = m.skills.length ? m.skills.map((s) => `\`${s.id}\`×${s.calls}`).join(', ') : 'скиллы не загружались';
+      L.push(`| \`${m.key}\` | ${cell} |`);
+    }
+    L.push('');
+  }
 
   L.push('## Топ инструментов по моделям');
   L.push('');
@@ -1347,6 +1386,7 @@ function renderMarkdown(r) {
   L.push('- **Субагенты** — дочерние сессии входят в тот же проект; каждой модели засчитывается работа, которую она реально сделала.');
   L.push('- **Атрибуция задачи** — задача целиком засчитывается модели, сделавшей в ней больше всего шагов; работа остальных участников остаётся в суммах по моделям.');
   L.push('- **Code Mode** — вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.');
+  L.push('- **Скиллы** — загрузки скиллов считаются по явным вызовам инструмента `skill` (id берётся из входа вызова); последующая работа скиллу не приписывается.');
   L.push('- **Схема** — вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.');
   L.push('- **Токены** — вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно; стоимость намеренно вне рамок. **Токены на задачу** в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).');
   L.push('- **Только чтение** — база открывается с `readOnly: true` и `PRAGMA query_only`; отчёт никогда не пишет в `opencode.db`.');
@@ -1559,7 +1599,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
 
   // Корзины инструментов
   H.push('<section><h2>Активность инструментов по моделям (вызовы)</h2><div class="tablewrap"><table><thead><tr>');
-  for (const h of ['модель', 'read', 'edit', 'grep', 'glob', 'shell', 'прочее']) {
+  for (const h of ['модель', 'read', 'edit', 'grep', 'glob', 'shell', 'skill', 'прочее']) {
     H.push(`<th class="${h === 'модель' ? '' : 'num'}">${h}</th>`);
   }
   H.push('</tr></thead><tbody>');
@@ -1567,10 +1607,28 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     const b = m.tools.buckets;
     H.push('<tr>');
     H.push(`<td><code>${e(m.key)}</code></td>`);
-    for (const k of ['read', 'edit', 'grep', 'glob', 'shell', 'other']) H.push(`<td class="num">${b[k]}</td>`);
+    for (const k of ['read', 'edit', 'grep', 'glob', 'shell', 'skill', 'other']) H.push(`<td class="num">${b[k]}</td>`);
     H.push('</tr>');
   }
   H.push('</tbody></table></div></section>');
+
+  // Скиллы
+  H.push('<section><h2>Скиллы</h2>');
+  if (!r.skills.length) {
+    H.push('<p class="muted">За выбранную область нет загрузок скиллов.</p>');
+  } else {
+    H.push('<div class="tablewrap"><table><thead><tr><th>скилл</th><th class="num">загрузок</th></tr></thead><tbody>');
+    for (const s of r.skills) H.push(`<tr><td><code>${e(s.id)}</code></td><td class="num">${fmtInt(s.calls)}</td></tr>`);
+    H.push('</tbody></table></div>');
+    H.push('<p class="muted">Загрузки по моделям:</p>');
+    H.push('<div class="tablewrap"><table><thead><tr><th>модель</th><th>скиллы</th></tr></thead><tbody>');
+    for (const m of r.models) {
+      const cell = m.skills.length ? m.skills.map((s) => `<code>${e(s.id)}</code>×${s.calls}`).join(', ') : 'скиллы не загружались';
+      H.push(`<tr><td><code>${e(m.key)}</code></td><td>${cell}</td></tr>`);
+    }
+    H.push('</tbody></table></div>');
+  }
+  H.push('</section>');
 
   // Топ инструментов
   H.push('<section><h2>Топ инструментов по моделям</h2><div class="grid">');
@@ -1599,6 +1657,7 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     ['Субагенты', 'дочерние сессии входят в тот же проект; каждой модели засчитывается работа, которую она реально сделала.'],
     ['Атрибуция задачи', 'задача целиком засчитывается модели, сделавшей в ней больше всего шагов; работа остальных участников остаётся в суммах по моделям.'],
     ['Code Mode', 'вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.'],
+    ['Скиллы', 'загрузки скиллов считаются по явным вызовам инструмента `skill` (id берётся из входа вызова); последующая работа скиллу не приписывается.'],
     ['Схема', 'вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.'],
     ['Токены', 'вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно; стоимость намеренно вне рамок. Токены на задачу в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).'],
     ['Только чтение', 'база открывается с `readOnly: true` и `PRAGMA query_only`; отчёт никогда не пишет в `opencode.db`.'],
