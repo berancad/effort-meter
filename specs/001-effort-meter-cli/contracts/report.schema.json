@@ -3,7 +3,7 @@
   "$id": "https://github.com/berancad/effort-meter/specs/001-effort-meter-cli/contracts/report.schema.json",
   "title": "Effort Meter report",
   "type": "object",
-  "required": ["basis", "project", "source", "window", "effort", "totals", "models", "modelsByEffort", "top"],
+  "required": ["basis", "project", "source", "window", "effort", "totals", "models", "modelsByEffort", "top", "skills"],
   "additionalProperties": false,
   "properties": {
     "basis": { "const": "observational" },
@@ -59,6 +59,7 @@
     "totals": { "$ref": "#/definitions/totals" },
     "models": { "type": "array", "items": { "$ref": "#/definitions/model" } },
     "modelsByEffort": { "type": "array", "items": { "$ref": "#/definitions/model" } },
+    "skills": { "type": "array", "items": { "$ref": "#/definitions/skill" } },
     "top": { "type": "integer", "minimum": 1 }
   },
   "definitions": {
@@ -97,7 +98,7 @@
         "unfinished": { "type": "integer", "minimum": 0 },
         "buckets": {
           "type": "object",
-          "required": ["read", "edit", "grep", "glob", "shell", "other"],
+          "required": ["read", "edit", "grep", "glob", "shell", "skill", "other"],
           "additionalProperties": false,
           "properties": {
             "read": { "type": "integer", "minimum": 0 },
@@ -105,6 +106,7 @@
             "grep": { "type": "integer", "minimum": 0 },
             "glob": { "type": "integer", "minimum": 0 },
             "shell": { "type": "integer", "minimum": 0 },
+            "skill": { "type": "integer", "minimum": 0 },
             "other": { "type": "integer", "minimum": 0 }
           }
         },
@@ -119,9 +121,18 @@
         }
       }
     },
+    "skill": {
+      "type": "object",
+      "required": ["id", "calls"],
+      "additionalProperties": false,
+      "properties": {
+        "id": { "type": "string" },
+        "calls": { "type": "integer", "minimum": 1 }
+      }
+    },
     "model": {
       "type": "object",
-      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "medTokens", "effortIndex", "effortBand", "effortPercentile"],
+      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "medTokens", "effortIndex", "effortBand", "effortPercentile", "skills"],
       "properties": {
         "key": { "type": "string" },
         "provider": { "type": ["string", "null"] },
@@ -137,6 +148,7 @@
         "medActions": { "type": "integer", "minimum": 0 },
         "p90Actions": { "type": "integer", "minimum": 0 },
         "medTokens": { "type": "integer", "minimum": 0 },
+        "skills": { "type": "array", "items": { "$ref": "#/definitions/skill" } },
         "effortIndex": { "type": "integer", "minimum": 0, "maximum": 100 },
         "effortBand": { "enum": ["light", "moderate", "heavy", "veryheavy", null] },
         "effortPercentile": { "type": "integer", "minimum": 0, "maximum": 100 }

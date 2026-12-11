@@ -133,6 +133,7 @@ export function writeFixture({
             name: p.name,
             state: {
               status: p.status ?? 'completed',
+              ...(p.input ? { input: p.input } : {}),
               ...(p.metadata ? { metadata: p.metadata } : {}),
             },
           }),

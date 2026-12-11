@@ -270,3 +270,57 @@ test('009/US1: главная таблица несёт медиану токе�
   const b = result.modelsByEffort.find((m) => m.key === 'prov/model-b');
   assert.equal(b.medTokens, 0, 'модель без задач — 0');
 });
+// 012: секция скиллов в md/html и поле skills в json.
+function buildSkills() {
+  const fx = writeFixture({
+    project: { id: 'psk', worktree: '/tmp/skill-render', name: 'skill-render' },
+    sessions: [
+      { id: 's1', timeCreated: 2_000 },
+      { id: 's2', timeCreated: 3_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a' },
+      { id: 'm2', sessionId: 's2', modelId: 'model-b' },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'skill', input: { id: 'openspec' } },
+      { messageId: 'm2', sessionId: 's2', name: 'read' },
+    ],
+  });
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const { project } = resolveProject(db, fx.projectPath);
+    return { fx, result: aggregate(db, project, defaultOpts({ db: fx.dbPath, project: fx.projectPath })) };
+  } finally {
+    db.close();
+  }
+}
+
+test('012/US1/US2: секция скиллов есть в md/html с разбивкой по моделям', (t) => {
+  const { fx, result } = buildSkills();
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  assert.match(md, /## Скиллы/);
+  assert.match(html, /<h2>Скиллы<\/h2>/);
+  for (const body of [md, html]) {
+    assert.match(body, /openspec/, 'id скилла виден');
+    assert.match(body, /skill/, 'корзина skill в раскладке инструментов');
+  }
+  assert.match(md, /\| скилл \| загрузок \|/);
+  assert.match(md, /скиллы не загружались/, 'модель без скиллов поясняется');
+
+  const json = JSON.parse(JSON.stringify(result));
+  assert.deepEqual(json.skills, [{ id: 'openspec', calls: 1 }]);
+  assert.deepEqual(json.models.find((m) => m.key === 'prov/model-b').skills, []);
+});
+
+test('012/US3/FR-006: без загрузок скиллов секция говорит «нет загрузок»', (t) => {
+  const { fx, result } = build();
+  t.after(() => fx.cleanup());
+
+  assert.equal(result.skills.length, 0);
+  assert.match(renderMarkdown(result), /нет загрузок скиллов/);
+  assert.match(renderHtml(result), /нет загрузок скиллов/);
+});
