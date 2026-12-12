@@ -104,6 +104,8 @@ export function writeFixture({
           cache: { read: m.tokens?.cacheRead ?? 0, write: m.tokens?.cacheWrite ?? 0 },
         };
       }
+      // Стоимость ответа — как в OpenCode (`data.cost`); `noCost` имитирует старую запись.
+      if (!m.noCost) data.cost = m.cost ?? 0;
       data.time = { created, completed };
       if (m.content) data.content = m.content;
       insMessage.run(

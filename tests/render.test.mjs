@@ -324,3 +324,99 @@ test('012/US3/FR-006: без загрузок скиллов секция гов
   assert.match(renderMarkdown(result), /нет загрузок скиллов/);
   assert.match(renderHtml(result), /нет загрузок скиллов/);
 });
+
+// 013: пер-инструментные токены и блок «Деньги» в отчёте.
+function buildToolTokens() {
+  const fx = writeFixture({
+    project: { id: 'ptt', worktree: '/tmp/tool-render', name: 'tool-render' },
+    sessions: [
+      { id: 's1', timeCreated: 2_000 },
+      { id: 's2', timeCreated: 3_000 },
+    ],
+    messages: [
+      { id: 'm1', sessionId: 's1', modelId: 'model-a', tokens: { input: 100, output: 40, reasoning: 10 }, cost: 0.5 },
+      { id: 'm2', sessionId: 's1', modelId: 'model-a', tokens: { input: 20, output: 5 }, cost: 0.1 },
+      { id: 'm3', sessionId: 's2', modelId: 'model-b', tokens: { input: 30, output: 5 }, cost: 0.2 },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm1', sessionId: 's1', name: 'shell' },
+      { messageId: 'm2', sessionId: 's1', name: 'read' },
+      { messageId: 'm3', sessionId: 's2', name: 'edit' },
+    ],
+  });
+  const db = openReadOnly(fx.dbPath);
+  try {
+    const { project } = resolveProject(db, fx.projectPath);
+    return { fx, result: aggregate(db, project, defaultOpts({ db: fx.dbPath, project: fx.projectPath })) };
+  } finally {
+    db.close();
+  }
+}
+
+test('013/US1/US2: секции токенов и денег есть в md/html, поля — в json', (t) => {
+  const { fx, result } = buildToolTokens();
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  assert.match(md, /## Токены по инструментам/);
+  assert.match(md, /## Деньги/);
+  assert.match(html, /<h2>Токены по инструментам<\/h2>/);
+  assert.match(html, /<h2>Деньги<\/h2>/);
+  for (const body of [md, html]) {
+    assert.match(body, /токенов\/вызов/);
+    assert.match(body, /превышать итог модели/, 'оговорка про пересчёт мульти-вызовов');
+  }
+
+  // Рейтинг строк: shell (150/вызов) раньше read (87.5/вызов).
+  const shellRow = md.indexOf('| `shell` | 1 |');
+  const readRow = md.indexOf('| `read` | 2 |');
+  assert.ok(shellRow >= 0 && readRow >= 0 && shellRow < readRow, 'инструменты отсортированы по токенам на вызов');
+
+  const json = JSON.parse(JSON.stringify(result));
+  assert.deepEqual(json.toolTokens.map((x) => x.name), ['shell', 'read', 'edit']);
+  assert.equal(json.cost.total, 0.8);
+  assert.deepEqual(json.cost.byTool.map((x) => x.name), ['shell', 'read', 'edit']);
+  assert.equal(json.models.find((m) => m.key === 'prov/model-a').cost, 0.6);
+  assert.ok(Array.isArray(json.models.find((m) => m.key === 'prov/model-b').toolTokens));
+});
+
+test('013/US2/FR-008: деньги — USD с двумя знаками и оговоркой про прайс', (t) => {
+  const { fx, result } = buildToolTokens();
+  t.after(() => fx.cleanup());
+
+  const md = renderMarkdown(result);
+  const html = renderHtml(result);
+  assert.match(md, /\$0,80/, 'итог по области');
+  assert.match(md, /\$0,20/, 'итог по инструменту edit');
+  assert.match(html, /\$0,80/);
+  assert.match(md, /не биллинг/);
+  assert.match(html, /не биллинг/);
+});
+
+test('013/US3/FR-010: проект без вызовов инструментов — секции явно пусты, без ошибки', (t) => {
+  const fx = writeFixture({
+    sessions: [{ id: 's1', timeCreated: 2_000 }],
+    messages: [{ id: 'm1', sessionId: 's1', modelId: 'model-a', tokens: { input: 5, output: 1 } }],
+    parts: [],
+  });
+  t.after(() => fx.cleanup());
+
+  const db = openReadOnly(fx.dbPath);
+  let result;
+  try {
+    const { project } = resolveProject(db, fx.projectPath);
+    result = aggregate(db, project, defaultOpts({ db: fx.dbPath, project: fx.projectPath }));
+  } finally {
+    db.close();
+  }
+
+  assert.equal(result.toolTokens.length, 0);
+  assert.equal(result.cost.byTool.length, 0);
+  assert.equal(result.cost.total, 0);
+  assert.match(renderMarkdown(result), /нет вызовов инструментов/);
+  assert.match(renderMarkdown(result), /нет данных о стоимости/);
+  assert.match(renderHtml(result), /нет вызовов инструментов/);
+  assert.match(renderHtml(result), /нет данных о стоимости/);
+});

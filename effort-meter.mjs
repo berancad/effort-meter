@@ -211,6 +211,27 @@ function fmtInt(n) {
   return new Intl.NumberFormat('ru-RU').format(Math.round(num(n)));
 }
 
+// Деньги: USD, 2 знака (решение discovery `decision-cost-currency`).
+const MONEY_FMT = new Intl.NumberFormat('ru-RU', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const fmtMoney = (x) => `$${MONEY_FMT.format(num(x))}`;
+// Цена шага — float; 6 знаков хватает для USD и убирает мусор в JSON.
+const round6 = (x) => Math.round(num(x) * 1e6) / 1e6;
+const tokensSum = (t) => num(t?.input) + num(t?.output) + num(t?.reasoning);
+const tokensPerCall = (t) => (t.calls > 0 ? tokensSum(t.tokens) / t.calls : 0);
+
+// Рейтинг инструментов: по токенам на вызов убыв., затем по имени.
+function sortByTokensPerCall(arr) {
+  return arr.slice().sort((a, b) => tokensPerCall(b) - tokensPerCall(a) || a.name.localeCompare(b.name));
+}
+// Деньги: по стоимости на вызов убыв., затем по имени.
+function sortByCostPerCall(arr) {
+  return arr.slice().sort((a, b) => {
+    const ca = a.calls > 0 ? a.cost / a.calls : 0;
+    const cb = b.calls > 0 ? b.cost / b.calls : 0;
+    return cb - ca || a.name.localeCompare(b.name);
+  });
+}
+
 function bar(index, width = 10) {
   const filled = Math.max(0, Math.min(width, Math.round((index / 100) * width)));
   return '▓'.repeat(filled) + '░'.repeat(width - filled);
@@ -540,6 +561,9 @@ function aggregate(db, project, opts) {
         tokens: { input: 0, output: 0, reasoning: 0, cacheRead: 0, cacheWrite: 0 },
         tools: { total: 0, failed: 0, unfinished: 0, buckets: Object.fromEntries(BUCKETS.map((b) => [b, 0])), names: new Map() },
         skills: new Map(),
+        // Пер-инструментные токены и стоимость: шаг приписывается каждому инструменту шага.
+        toolTokens: new Map(),
+        cost: 0,
       });
     }
     return models.get(key);
@@ -564,6 +588,16 @@ function aggregate(db, project, opts) {
     entry.tokens.reasoning += num(tk.reasoning);
     entry.tokens.cacheRead += num(cache.read);
     entry.tokens.cacheWrite += num(cache.write);
+
+    // Стоимость ответа — из уже посчитанного OpenCode значения; своего прайса нет.
+    if (typeof data.cost !== 'number') partial = true;
+    entry.cost += num(data.cost);
+    // Токены и стоимость шага приписываются каждому инструменту этого ответа (единица — шаг).
+    const stepTokens = {
+      input: num(tk.input), output: num(tk.output), reasoning: num(tk.reasoning),
+      cacheRead: num(cache.read), cacheWrite: num(cache.write),
+    };
+    const stepCost = num(data.cost);
 
     const created = data.time?.created ?? m.time_created;
     const completed = data.time?.completed;
@@ -601,7 +635,7 @@ function aggregate(db, project, opts) {
         }
       }
     }
-    messageMeta.set(m.id, { key, sessionId: m.session_id, embedded });
+    messageMeta.set(m.id, { key, sessionId: m.session_id, embedded, stepTokens, stepCost });
   }
 
   // Текущая схема (>=2.4): вызовы инструментов — строки в session_part.
@@ -618,7 +652,7 @@ function aggregate(db, project, opts) {
   }
 
   // Учёт вызова инструмента; Code Mode `execute` разбирается на вложенные.
-  function recordTool(entry, sEntry, name, status, input) {
+  function recordTool(entry, sEntry, name, status, input, stepTokens, stepCost) {
     entry.tools.total += 1;
     sEntry.toolCalls += 1;
     if (status === 'error') { entry.tools.failed += 1; sEntry.failed += 1; }
@@ -628,6 +662,11 @@ function aggregate(db, project, opts) {
     sEntry.buckets[b] += 1;
     entry.tools.names.set(name, (entry.tools.names.get(name) || 0) + 1);
     sEntry.names.set(name, (sEntry.names.get(name) || 0) + 1);
+    // Токены и стоимость шага приписываются инструменту (сумма по инструментам может превышать итог).
+    if (!entry.toolTokens.has(name)) entry.toolTokens.set(name, { tokens: emptyTokens(), cost: 0 });
+    const tt = entry.toolTokens.get(name);
+    addTokens(tt.tokens, stepTokens);
+    tt.cost += num(stepCost);
     // Загрузка скилла: id берётся из входа вызова; без него — «unknown».
     if (name === 'skill') {
       const id = typeof input?.id === 'string' && input.id ? input.id : 'unknown';
@@ -635,17 +674,17 @@ function aggregate(db, project, opts) {
     }
   }
 
-  function recordToolEntry(entry, sEntry, tool) {
+  function recordToolEntry(entry, sEntry, tool, stepTokens, stepCost) {
     if (tool.name === 'execute') {
       const nested = tool.metadata?.toolCalls;
       if (Array.isArray(nested) && nested.length > 0) {
         for (const call of nested) {
-          recordTool(entry, sEntry, call.tool || 'execute', call.status || 'unknown', call.input);
+          recordTool(entry, sEntry, call.tool || 'execute', call.status || 'unknown', call.input, stepTokens, stepCost);
         }
         return;
       }
     }
-    recordTool(entry, sEntry, tool.name, tool.status, tool.input);
+    recordTool(entry, sEntry, tool.name, tool.status, tool.input, stepTokens, stepCost);
   }
 
   for (const [id, meta] of messageMeta) {
@@ -654,7 +693,7 @@ function aggregate(db, project, opts) {
     const fromParts = partsByMessage.get(id);
     // Приоритет у session_part; для старых сессий — content.
     const list = fromParts && fromParts.length ? fromParts : meta.embedded;
-    for (const tool of list) recordToolEntry(entry, sEntry, tool);
+    for (const tool of list) recordToolEntry(entry, sEntry, tool, meta.stepTokens, meta.stepCost);
   }
 
   const modelList = [...models.values()]
@@ -664,8 +703,37 @@ function aggregate(db, project, opts) {
       tools: { ...e.tools, names: [...e.tools.names.entries()] },
       skills: [...e.skills.entries()].map(([id, calls]) => ({ id, calls }))
         .sort((a, b) => b.calls - a.calls || a.id.localeCompare(b.id)),
+      toolTokens: sortByTokensPerCall([...e.tools.names.entries()].map(([name, calls]) => ({
+        name, calls, tokens: (e.toolTokens.get(name) || { tokens: emptyTokens() }).tokens,
+      }))),
+      cost: round6(e.cost),
     }))
     .sort((a, b) => b.steps - a.steps || b.tools.total - a.tools.total);
+
+  // Пер-инструментные суммы по области: токены (по видам) и деньги.
+  const toolTokenTotals = new Map();
+  const toolCostTotals = new Map();
+  for (const e of models.values()) {
+    for (const [name, calls] of e.tools.names) {
+      const tt = e.toolTokens.get(name) || { tokens: emptyTokens(), cost: 0 };
+      const tkAcc = toolTokenTotals.get(name) || { name, calls: 0, tokens: emptyTokens() };
+      tkAcc.calls += calls;
+      addTokens(tkAcc.tokens, tt.tokens);
+      toolTokenTotals.set(name, tkAcc);
+      const cAcc = toolCostTotals.get(name) || { name, calls: 0, cost: 0 };
+      cAcc.calls += calls;
+      cAcc.cost += tt.cost;
+      toolCostTotals.set(name, cAcc);
+    }
+  }
+  const toolTokens = sortByTokensPerCall([...toolTokenTotals.values()]);
+  const cost = {
+    total: round6([...models.values()].reduce((n, e) => n + e.cost, 0)),
+    byTool: sortByCostPerCall([...toolCostTotals.values()].map((c) => ({
+      name: c.name, calls: c.calls, cost: round6(c.cost),
+      costPerCall: c.calls > 0 ? round6(c.cost / c.calls) : 0,
+    }))),
+  };
 
   // --- Задачи: сессия-родитель вместе с субагентами-потомками = одна задача.
   function rootOf(id) {
@@ -779,6 +847,8 @@ function aggregate(db, project, opts) {
     },
     totals,
     skills,
+    toolTokens,
+    cost,
     models: modelList,
     modelsByEffort: byEffort,
     top: opts.top,
@@ -1365,6 +1435,56 @@ function renderMarkdown(r) {
     L.push('');
   }
 
+  L.push('## Токены по инструментам');
+  L.push('');
+  if (!r.toolTokens.length) {
+    L.push('_За выбранную область нет вызовов инструментов._');
+    L.push('');
+  } else {
+    L.push('| инструмент | вызовов | вход | выход | reasoning | кэш чт/зап | токенов/вызов |');
+    L.push('|---|---:|---:|---:|---:|---:|---:|');
+    for (const t of r.toolTokens) {
+      L.push(`| \`${t.name}\` | ${fmtInt(t.calls)} | ${fmtInt(t.tokens.input)} | ${fmtInt(t.tokens.output)} | ` +
+        `${fmtInt(t.tokens.reasoning)} | ${fmtInt(t.tokens.cacheRead)}/${fmtInt(t.tokens.cacheWrite)} | ${fmtInt(tokensPerCall(t))} |`);
+    }
+    L.push('');
+    L.push('_Единица атрибуции — шаг (ответ ассистента): токены ответа засчитаны каждому инструменту в нём. При нескольких вызовах в одном ответе сумма по инструментам может превышать итог модели._');
+    L.push('');
+    L.push('Токены по инструментам в разрезе моделей (токенов/вызов):');
+    L.push('');
+    L.push('| модель | инструменты |');
+    L.push('|---|---|');
+    for (const m of r.models) {
+      const cell = m.toolTokens.length
+        ? m.toolTokens.slice(0, r.top).map((t) => `\`${t.name}\` — ${fmtInt(tokensPerCall(t))}`).join(', ')
+        : 'нет вызовов';
+      L.push(`| \`${m.key}\` | ${cell} |`);
+    }
+    L.push('');
+  }
+
+  L.push('## Деньги');
+  L.push('');
+  if (!r.cost.byTool.length) {
+    L.push('_За выбранную область нет данных о стоимости._');
+    L.push('');
+  } else {
+    L.push(`Итого по области: **${fmtMoney(r.cost.total)}** (USD).`);
+    L.push('');
+    L.push('| модель | потрачено |');
+    L.push('|---|---:|');
+    for (const m of r.models) L.push(`| \`${m.key}\` | ${fmtMoney(m.cost)} |`);
+    L.push('');
+    L.push('| инструмент | вызовов | на вызов | итог |');
+    L.push('|---|---:|---:|---:|');
+    for (const t of r.cost.byTool) {
+      L.push(`| \`${t.name}\` | ${fmtInt(t.calls)} | ${fmtMoney(t.costPerCall)} | ${fmtMoney(t.cost)} |`);
+    }
+    L.push('');
+    L.push('_Цена — модельная, по прайсу провайдера из OpenCode (локальные модели тоже с ценой); это не биллинг. Стоимость ответа приписана каждому инструменту ответа, поэтому сумма по инструментам может превышать итог модели._');
+    L.push('');
+  }
+
   L.push('## Топ инструментов по моделям');
   L.push('');
   for (const m of r.models) {
@@ -1388,7 +1508,9 @@ function renderMarkdown(r) {
   L.push('- **Code Mode** — вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.');
   L.push('- **Скиллы** — загрузки скиллов считаются по явным вызовам инструмента `skill` (id берётся из входа вызова); последующая работа скиллу не приписывается.');
   L.push('- **Схема** — вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.');
-  L.push('- **Токены** — вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно; стоимость намеренно вне рамок. **Токены на задачу** в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).');
+  L.push('- **Токены** — вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно. **Токены на задачу** в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).');
+  L.push('- **Токены по инструментам** — токены и стоимость ответа приписываются **каждому** инструменту, вызванному в этом ответе (единица — шаг); параллельные вызовы не делятся, поэтому сумма по инструментам может превышать итог модели. Рейтинг — по токенам на вызов.');
+  L.push('- **Деньги** — стоимость из уже посчитанного OpenCode значения `data.cost` (по прайсу провайдера; локальные модели тоже с ценой), в USD с двумя знаками. Это не биллинг, а модельная оценка; отдельного прайса инструмент не ведёт.');
   L.push('- **Только чтение** — база открывается с `readOnly: true` и `PRAGMA query_only`; отчёт никогда не пишет в `opencode.db`.');
   L.push('- **Оговорка** — сессии различаются задачей и длиной, поэтому смотрите **Effort Index** (на задачу), а не суммы.');
   L.push('');
@@ -1630,6 +1752,60 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
   }
   H.push('</section>');
 
+  // Токены по инструментам
+  H.push('<section><h2>Токены по инструментам</h2>');
+  if (!r.toolTokens.length) {
+    H.push('<p class="muted">За выбранную область нет вызовов инструментов.</p>');
+  } else {
+    H.push('<div class="tablewrap"><table><thead><tr>');
+    for (const h of ['инструмент', 'вызовов', 'вход', 'выход', 'reasoning', 'кэш чт/зап', 'токенов/вызов']) {
+      H.push(`<th class="${h === 'инструмент' ? '' : 'num'}">${h}</th>`);
+    }
+    H.push('</tr></thead><tbody>');
+    for (const t of r.toolTokens) {
+      H.push('<tr>');
+      H.push(`<td><code>${e(t.name)}</code></td>`);
+      H.push(`<td class="num">${fmtInt(t.calls)}</td>`);
+      H.push(`<td class="num">${fmtInt(t.tokens.input)}</td>`);
+      H.push(`<td class="num">${fmtInt(t.tokens.output)}</td>`);
+      H.push(`<td class="num">${fmtInt(t.tokens.reasoning)}</td>`);
+      H.push(`<td class="num">${fmtInt(t.tokens.cacheRead)}/${fmtInt(t.tokens.cacheWrite)}</td>`);
+      H.push(`<td class="num">${fmtInt(tokensPerCall(t))}</td>`);
+      H.push('</tr>');
+    }
+    H.push('</tbody></table></div>');
+    H.push('<p class="note">Единица атрибуции — шаг (ответ ассистента): токены ответа засчитаны каждому инструменту в нём. При нескольких вызовах в одном ответе сумма по инструментам может превышать итог модели.</p>');
+    H.push('<p class="muted">Токены по инструментам в разрезе моделей (токенов/вызов):</p>');
+    H.push('<div class="tablewrap"><table><thead><tr><th>модель</th><th>инструменты</th></tr></thead><tbody>');
+    for (const m of r.models) {
+      const cell = m.toolTokens.length
+        ? m.toolTokens.slice(0, r.top).map((t) => `<code>${e(t.name)}</code> — ${fmtInt(tokensPerCall(t))}`).join(', ')
+        : 'нет вызовов';
+      H.push(`<tr><td><code>${e(m.key)}</code></td><td>${cell}</td></tr>`);
+    }
+    H.push('</tbody></table></div>');
+  }
+  H.push('</section>');
+
+  // Деньги
+  H.push('<section><h2>Деньги</h2>');
+  if (!r.cost.byTool.length) {
+    H.push('<p class="muted">За выбранную область нет данных о стоимости.</p>');
+  } else {
+    H.push(`<p>Итого по области: <strong>${fmtMoney(r.cost.total)}</strong> (USD).</p>`);
+    H.push('<div class="tablewrap"><table><thead><tr><th>модель</th><th class="num">потрачено</th></tr></thead><tbody>');
+    for (const m of r.models) H.push(`<tr><td><code>${e(m.key)}</code></td><td class="num">${fmtMoney(m.cost)}</td></tr>`);
+    H.push('</tbody></table></div>');
+    H.push('<div class="tablewrap"><table><thead><tr><th>инструмент</th><th class="num">вызовов</th><th class="num">на вызов</th><th class="num">итог</th></tr></thead><tbody>');
+    for (const t of r.cost.byTool) {
+      H.push(`<tr><td><code>${e(t.name)}</code></td><td class="num">${fmtInt(t.calls)}</td>` +
+        `<td class="num">${fmtMoney(t.costPerCall)}</td><td class="num">${fmtMoney(t.cost)}</td></tr>`);
+    }
+    H.push('</tbody></table></div>');
+    H.push('<p class="note">Цена — модельная, по прайсу провайдера из OpenCode (локальные модели тоже с ценой); это не биллинг. Стоимость ответа приписана каждому инструменту ответа, поэтому сумма по инструментам может превышать итог модели.</p>');
+  }
+  H.push('</section>');
+
   // Топ инструментов
   H.push('<section><h2>Топ инструментов по моделям</h2><div class="grid">');
   for (const m of r.models) {
@@ -1659,7 +1835,9 @@ footer{color:var(--muted);font-size:12px;margin-top:26px;text-align:center}
     ['Code Mode', 'вызовы `execute` разбираются на вложенные `toolCalls[]`; сама обёртка не считается.'],
     ['Скиллы', 'загрузки скиллов считаются по явным вызовам инструмента `skill` (id берётся из входа вызова); последующая работа скиллу не приписывается.'],
     ['Схема', 'вызовы инструментов берутся из `session_part` (OpenCode ≥2.4) и, для старых сессий, из `session_message.data.content[]` (≤2.3); читаются обе.'],
-    ['Токены', 'вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно; стоимость намеренно вне рамок. Токены на задачу в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).'],
+    ['Токены', 'вход / выход / reasoning (без кэша), плюс кэш чтение/запись отдельно. Токены на задачу в главной таблице — медиана `input+output+reasoning` по задачам модели; бар — доля от наибольшей медианы в отчёте (не абсолютная шкала).'],
+    ['Токены по инструментам', 'токены и стоимость ответа приписываются <strong>каждому</strong> инструменту, вызванному в этом ответе (единица — шаг); параллельные вызовы не делятся, поэтому сумма по инструментам может превышать итог модели. Рейтинг — по токенам на вызов.'],
+    ['Деньги', 'стоимость из уже посчитанного OpenCode значения `data.cost` (по прайсу провайдера; локальные модели тоже с ценой), в USD с двумя знаками. Это не биллинг, а модельная оценка; отдельного прайса инструмент не ведёт.'],
     ['Только чтение', 'база открывается с `readOnly: true` и `PRAGMA query_only`; отчёт никогда не пишет в `opencode.db`.'],
     ['Оговорка', 'сессии различаются задачей и длиной, поэтому смотрите <strong>Effort Index</strong> (на задачу), а не суммы.'],
   ];

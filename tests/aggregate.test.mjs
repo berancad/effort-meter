@@ -546,3 +546,90 @@ test('012/FR-001/FR-005: корзина skill и загрузки по моде�
   ], 'сводка по области');
   assert.equal(a.tools.buckets.skill + a.tools.buckets.read + a.tools.buckets.other, a.tools.total, 'суммы корзин сходятся');
 });
+
+// 013: пер-инструментные токены и деньги; единица — шаг (ответ), мульти-вызов даёт пересчёт.
+function toolTokensFixture() {
+  return writeFixture({
+    project: { id: 'ptt', worktree: '/tmp/tool-tokens', name: 'tool-tokens' },
+    sessions: [
+      { id: 's1', timeCreated: 2_000 },
+      { id: 's2', timeCreated: 3_000 },
+    ],
+    messages: [
+      // m1 — шаг с двумя вызовами (read + shell), токены засчитаны обоим.
+      { id: 'm1', sessionId: 's1', modelId: 'model-a', tokens: { input: 100, output: 40, reasoning: 10 }, cost: 0.5 },
+      // m2 — шаг с одним вызовом.
+      { id: 'm2', sessionId: 's1', modelId: 'model-a', tokens: { input: 20, output: 5 }, cost: 0.1 },
+      { id: 'm3', sessionId: 's2', modelId: 'model-b', tokens: { input: 30, output: 5 }, cost: 0.2 },
+    ],
+    parts: [
+      { messageId: 'm1', sessionId: 's1', name: 'read' },
+      { messageId: 'm1', sessionId: 's1', name: 'shell' },
+      { messageId: 'm2', sessionId: 's1', name: 'read' },
+      { messageId: 'm3', sessionId: 's2', name: 'edit' },
+    ],
+  });
+}
+
+test('013/US1/FR-001/FR-003: пер-инструментные токены = сумма токенов шагов с инструментом', (t) => {
+  const fx = toolTokensFixture();
+  t.after(() => fx.cleanup());
+  const r = build(fx);
+
+  const read = r.toolTokens.find((x) => x.name === 'read');
+  assert.equal(read.calls, 2);
+  assert.deepEqual(read.tokens, { input: 120, output: 45, reasoning: 10, cacheRead: 0, cacheWrite: 0 });
+  const shell = r.toolTokens.find((x) => x.name === 'shell');
+  assert.equal(shell.calls, 1);
+  assert.deepEqual(shell.tokens, { input: 100, output: 40, reasoning: 10, cacheRead: 0, cacheWrite: 0 });
+
+  // Рейтинг по токенам на вызов: shell (150) > read (87.5) > edit (35).
+  assert.deepEqual(r.toolTokens.map((x) => x.name), ['shell', 'read', 'edit']);
+
+  // FR-004: разрез по модели — у каждой свой набор инструментов.
+  const a = r.models.find((m) => m.key === 'prov/model-a');
+  assert.deepEqual(a.toolTokens.map((x) => x.name), ['shell', 'read']);
+  assert.equal(a.toolTokens.find((x) => x.name === 'read').tokens.input, 120);
+  assert.deepEqual(r.models.find((m) => m.key === 'prov/model-b').toolTokens.map((x) => x.name), ['edit']);
+
+  // FR-005: мульти-вызов засчитан обоим — сумма по инструментам превышает итог модели.
+  const sumTools = a.toolTokens.reduce((n, x) => n + x.tokens.input + x.tokens.output + x.tokens.reasoning, 0);
+  assert.ok(sumTools > a.tokens.input + a.tokens.output + a.tokens.reasoning);
+});
+
+test('013/US2/FR-006/FR-007: стоимость по инструментам и по модели из стоимости шагов', (t) => {
+  const fx = toolTokensFixture();
+  t.after(() => fx.cleanup());
+  const r = build(fx);
+
+  assert.equal(r.models.find((m) => m.key === 'prov/model-a').cost, 0.6);
+  assert.equal(r.models.find((m) => m.key === 'prov/model-b').cost, 0.2);
+  assert.equal(r.cost.total, 0.8);
+
+  const read = r.cost.byTool.find((x) => x.name === 'read');
+  assert.equal(read.calls, 2);
+  assert.equal(read.cost, 0.6);
+  assert.equal(read.costPerCall, 0.3);
+  assert.equal(r.cost.byTool.find((x) => x.name === 'shell').costPerCall, 0.5);
+
+  // Сортировка по стоимости на вызов убыв.: shell > read > edit.
+  assert.deepEqual(r.cost.byTool.map((x) => x.name), ['shell', 'read', 'edit']);
+  // Пересчёт мульти-вызовов: сумма по инструментам превышает итог области.
+  assert.ok(r.cost.byTool.reduce((n, x) => n + x.cost, 0) > r.cost.total);
+});
+
+test('013/US3: отсутствие стоимости даёт вклад 0 и пометку о частичных данных', (t) => {
+  const fx = writeFixture({
+    sessions: [{ id: 's1' }],
+    messages: [{ id: 'm1', sessionId: 's1', noCost: true }],
+    parts: [{ messageId: 'm1', sessionId: 's1', name: 'read' }],
+  });
+  t.after(() => fx.cleanup());
+
+  const r = build(fx);
+  assert.equal(r.source.partial, true);
+  assert.equal(r.cost.total, 0);
+  assert.equal(r.cost.byTool.find((x) => x.name === 'read').cost, 0);
+  assert.match(renderMarkdown(r), /частичных данных/);
+});
+

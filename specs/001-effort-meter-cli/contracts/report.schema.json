@@ -3,7 +3,7 @@
   "$id": "https://github.com/berancad/effort-meter/specs/001-effort-meter-cli/contracts/report.schema.json",
   "title": "Effort Meter report",
   "type": "object",
-  "required": ["basis", "project", "source", "window", "effort", "totals", "models", "modelsByEffort", "top", "skills"],
+  "required": ["basis", "project", "source", "window", "effort", "totals", "models", "modelsByEffort", "top", "skills", "toolTokens", "cost"],
   "additionalProperties": false,
   "properties": {
     "basis": { "const": "observational" },
@@ -60,6 +60,8 @@
     "models": { "type": "array", "items": { "$ref": "#/definitions/model" } },
     "modelsByEffort": { "type": "array", "items": { "$ref": "#/definitions/model" } },
     "skills": { "type": "array", "items": { "$ref": "#/definitions/skill" } },
+    "toolTokens": { "type": "array", "items": { "$ref": "#/definitions/toolToken" } },
+    "cost": { "$ref": "#/definitions/cost" },
     "top": { "type": "integer", "minimum": 1 }
   },
   "definitions": {
@@ -130,9 +132,39 @@
         "calls": { "type": "integer", "minimum": 1 }
       }
     },
+    "toolToken": {
+      "type": "object",
+      "required": ["name", "calls", "tokens"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "calls": { "type": "integer", "minimum": 0 },
+        "tokens": { "$ref": "#/definitions/tokens" }
+      }
+    },
+    "costByTool": {
+      "type": "object",
+      "required": ["name", "calls", "cost", "costPerCall"],
+      "additionalProperties": false,
+      "properties": {
+        "name": { "type": "string" },
+        "calls": { "type": "integer", "minimum": 0 },
+        "cost": { "type": "number", "minimum": 0 },
+        "costPerCall": { "type": "number", "minimum": 0 }
+      }
+    },
+    "cost": {
+      "type": "object",
+      "required": ["total", "byTool"],
+      "additionalProperties": false,
+      "properties": {
+        "total": { "type": "number", "minimum": 0 },
+        "byTool": { "type": "array", "items": { "$ref": "#/definitions/costByTool" } }
+      }
+    },
     "model": {
       "type": "object",
-      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "medTokens", "effortIndex", "effortBand", "effortPercentile", "skills"],
+      "required": ["key", "provider", "id", "sessions", "steps", "generationMs", "idleSkipped", "tokens", "tools", "taskActions", "taskCount", "medActions", "p90Actions", "medTokens", "effortIndex", "effortBand", "effortPercentile", "skills", "toolTokens", "cost"],
       "properties": {
         "key": { "type": "string" },
         "provider": { "type": ["string", "null"] },
@@ -149,6 +181,8 @@
         "p90Actions": { "type": "integer", "minimum": 0 },
         "medTokens": { "type": "integer", "minimum": 0 },
         "skills": { "type": "array", "items": { "$ref": "#/definitions/skill" } },
+        "toolTokens": { "type": "array", "items": { "$ref": "#/definitions/toolToken" } },
+        "cost": { "type": "number", "minimum": 0 },
         "effortIndex": { "type": "integer", "minimum": 0, "maximum": 100 },
         "effortBand": { "enum": ["light", "moderate", "heavy", "veryheavy", null] },
         "effortPercentile": { "type": "integer", "minimum": 0, "maximum": 100 }

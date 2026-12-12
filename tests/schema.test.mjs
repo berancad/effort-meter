@@ -154,3 +154,18 @@ test('005: JSON отчёта по всем проектам соответств
   assert.equal(json.window.scope, 'all');
   assert.equal(json.models.length, 2);
 });
+
+// 013: схема расширена полями toolTokens и cost (по области и у модели).
+test('013/FR-001/FR-006: JSON несёт toolTokens и cost и соответствует схеме', (t) => {
+  const json = cliJson(t, 4);
+  const errors = validateAgainstSchema(json);
+  assert.deepEqual(errors, [], errors.join('\n'));
+
+  assert.ok(Array.isArray(json.toolTokens));
+  assert.equal(typeof json.cost.total, 'number');
+  assert.ok(Array.isArray(json.cost.byTool));
+  for (const m of json.models) {
+    assert.ok(Array.isArray(m.toolTokens), 'у модели есть toolTokens');
+    assert.equal(typeof m.cost, 'number', 'у модели есть cost');
+  }
+});
