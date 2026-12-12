@@ -1,0 +1,1229 @@
+{
+  "schema_version": 1,
+  "source": {
+    "project": "tool-token-attribution",
+    "state_version": 3,
+    "revision": 8,
+    "profile_index": 0,
+    "state_digest": "2c7dcc2658fab9648f8e69e474f1b690c42903dcf8c00b2b8a7e8dee97336822"
+  },
+  "discovery_brief": {
+    "title": "Tokens per tool use in effort-meter",
+    "classification": "confirmed",
+    "profile": {
+      "product": "general",
+      "tags": [
+        "repeatable-quality"
+      ],
+      "overlays": [
+        "evaluation"
+      ],
+      "dimensions": [
+        {
+          "id": "purpose",
+          "question": "What outcome should the product achieve, and for whom?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "scope",
+          "question": "What work belongs inside the product's scope, and where are its boundaries?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "stakeholders",
+          "question": "Who uses, approves, or is affected by this product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "success",
+          "question": "What observable result would tell stakeholders that the product works?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "constraints",
+          "question": "What limits, dependencies, or obligations shape the product?",
+          "required": true,
+          "source": "general"
+        },
+        {
+          "id": "evaluation-cases",
+          "question": "Which representative cases should demonstrate success, failure, and recovery?",
+          "required": true,
+          "source": "evaluation"
+        },
+        {
+          "id": "acceptance-owner",
+          "question": "Who reviews the results, and what evidence is sufficient for acceptance?",
+          "required": true,
+          "source": "evaluation"
+        }
+      ],
+      "secondary_products": [],
+      "absent_tags": [
+        "access-barriers",
+        "cross-team-handoff",
+        "delegated-signature",
+        "external-actions",
+        "facility-approval",
+        "material-legal-issue",
+        "sensitive-data",
+        "structural-work"
+      ],
+      "unresolved_overlays": [],
+      "unresolved_dimensions": [],
+      "inapplicable_overlays": [
+        "accessibility",
+        "security"
+      ],
+      "inapplicable_dimensions": [
+        {
+          "id": "accessible-task-completion",
+          "question": "Which task encounters an access barrier, what alternative lets the person complete it, and who has tried it?",
+          "required": false,
+          "source": "accessibility"
+        },
+        {
+          "id": "authority",
+          "question": "Which actions require approval, and who can grant it?",
+          "required": true,
+          "source": "security"
+        },
+        {
+          "id": "information-handling",
+          "question": "What information may be accessed, retained, or shared, and by whom?",
+          "required": true,
+          "source": "security"
+        }
+      ],
+      "template_versions": {
+        "general": 1,
+        "accessibility": 1,
+        "evaluation": 1,
+        "security": 1
+      },
+      "readiness_criteria": [
+        {
+          "criterion": {
+            "id": "baseline-review",
+            "description": "The stakeholder reviews the discovery baseline and its supporting evidence.",
+            "kind": "review",
+            "role": "stakeholder",
+            "on_failure": "block"
+          },
+          "source": "general",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "evaluation-plan-review",
+            "description": "The acceptance owner reviews the proposed evaluation cases.",
+            "kind": "review",
+            "role": "acceptance-owner",
+            "on_failure": "block"
+          },
+          "source": "evaluation",
+          "unresolved_tags": [],
+          "applicability": "applicable"
+        },
+        {
+          "criterion": {
+            "id": "information-handling-approval",
+            "description": "The designated authority approves the proposed handling of information and external actions.",
+            "kind": "approval",
+            "role": "handling-authority",
+            "on_failure": "block"
+          },
+          "source": "security",
+          "unresolved_tags": [],
+          "applicability": "inapplicable"
+        }
+      ],
+      "confirmed_by": [
+        "answer-classification-tool"
+      ]
+    },
+    "claims": [
+      {
+        "id": "claim-tool-token-analysis",
+        "section": "scope",
+        "text": "The report can show tokens spent per tool from the same session data it already reads, with an explicit attribution rule and no new instrumentation.",
+        "material": true,
+        "finding_ids": [
+          "finding-tokens-per-message",
+          "finding-tool-parts-joinable",
+          "finding-attribution-needed",
+          "finding-single-call-clean"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "claim-tool-efficiency",
+        "section": "intent",
+        "text": "The team needs to compare models by tokens spent per tool call.",
+        "material": true,
+        "finding_ids": [
+          "finding-purpose-efficiency"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "claim-cost-analysis",
+        "section": "scope",
+        "text": "The report can add money per tool call from OpenCode's existing per-message cost field, with the same step attribution as tokens and no new price table.",
+        "material": true,
+        "finding_ids": [
+          "finding-cost-per-message",
+          "finding-cost-no-price-table",
+          "finding-cost-per-tool-clean",
+          "finding-cost-pricing-caveat"
+        ],
+        "support_status": "supported"
+      }
+    ],
+    "assumptions": [],
+    "preferences": []
+  },
+  "decision_register": {
+    "decisions": [
+      {
+        "id": "decision-classification-tool",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Classify this increment as general with the evaluation overlay (repeatable-quality), the same basis as the parent effort-meter discovery.",
+        "dimensions": [
+          "purpose"
+        ],
+        "refs": [
+          "answer-classification-tool"
+        ],
+        "finding_ids": [
+          "finding-classification-continuity"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-purpose",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Per-tool token analysis exists to show cross-model efficiency: how many tokens a model spends per tool call, comparable across models.",
+        "dimensions": [
+          "purpose"
+        ],
+        "refs": [
+          "answer-purpose-efficiency"
+        ],
+        "finding_ids": [
+          "finding-purpose-efficiency"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-attribution",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "The unit is the assistant step: a response's tokens are attributed to the tool(s) it used; parallel calls in one response are not split.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-attribution-step"
+        ],
+        "finding_ids": [
+          "finding-attribution-needed",
+          "finding-single-call-clean"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-metric",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Report token kinds per tool separately (input / output / reasoning / cache), with no single blended number.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-tool-metric"
+        ],
+        "finding_ids": [
+          "finding-metric-per-kind"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-multicall",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "A response's tokens are attributed to every tool used in that response; per-tool totals are allowed to exceed the model total when responses batch calls, and the report flags this.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-tool-multicall"
+        ],
+        "finding_ids": [
+          "finding-multicall-attribution",
+          "finding-attribution-needed"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-success",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "The analysis succeeds when the report shows a ranked table of tools by tokens per call.",
+        "dimensions": [
+          "success"
+        ],
+        "refs": [
+          "answer-tool-success"
+        ],
+        "finding_ids": [
+          "finding-success-ranking"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-surface",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Per-tool token analysis is a section of the existing md/html/json report, not a separate report or command.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-tool-surface"
+        ],
+        "finding_ids": [
+          "finding-surface-section"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-inherit",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Owners and constraints are inherited unchanged from the parent effort-meter: the owner consumes and accepts the report, and the source is the local opencode.db read-only.",
+        "dimensions": [
+          "stakeholders",
+          "acceptance-owner",
+          "constraints"
+        ],
+        "refs": [
+          "answer-tool-inherit"
+        ],
+        "finding_ids": [
+          "finding-inherit-owners"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-tool-eval-cases",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "The representative case is existing sessions of one project; the empty case (a project with no tool calls) must render with an explicit empty result and no error.",
+        "dimensions": [
+          "evaluation-cases"
+        ],
+        "refs": [
+          "answer-tool-eval-cases"
+        ],
+        "finding_ids": [
+          "finding-eval-case-sessions"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-cost-source",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Money comes from OpenCode's per-message cost field (session_message.data.cost), with no separate price table.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-cost-source"
+        ],
+        "finding_ids": [
+          "finding-cost-no-price-table",
+          "finding-cost-per-message"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-cost-metric",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Show cost per tool call (step unit) plus totals by tool and for the report.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-cost-metric"
+        ],
+        "finding_ids": [
+          "finding-cost-metric",
+          "finding-cost-per-tool-clean"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-cost-surface",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Money is a separate block in the report, broken down by model and by tool.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-cost-surface"
+        ],
+        "finding_ids": [
+          "finding-cost-surface",
+          "finding-cost-scope-change"
+        ],
+        "support_status": "supported"
+      },
+      {
+        "id": "decision-cost-currency",
+        "kind": "decision",
+        "status": "confirmed",
+        "text": "Money is shown in USD rounded to 2 decimals.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [
+          "answer-cost-currency"
+        ],
+        "finding_ids": [
+          "finding-cost-currency"
+        ],
+        "support_status": "supported"
+      }
+    ]
+  },
+  "requirements_baseline": {
+    "requirements": [
+      {
+        "id": "req-tool-tokens-metrics",
+        "text": "The report shows, per tool and per model, the tokens spent on tool calls split by kind (input, output, reasoning, cache).",
+        "status": "active",
+        "decision_ids": [
+          "decision-tool-attribution",
+          "decision-tool-metric",
+          "decision-tool-multicall"
+        ],
+        "justification": "The scope decisions fix the unit, the attribution rule, and the token kinds.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-tool-per-tool",
+            "outcome": "A tools table lists, per tool name, its tokens per kind summed over the report scope.",
+            "method": "Read the generated report."
+          },
+          {
+            "id": "ac-tool-per-model",
+            "outcome": "Tokens per tool are cut by model so a model x tool comparison is possible.",
+            "method": "Read the generated report."
+          },
+          {
+            "id": "ac-tool-overcount-flag",
+            "outcome": "The report states that per-tool sums can exceed the model total because one response may batch calls.",
+            "method": "Read the generated report."
+          }
+        ],
+        "justification_status": "supported"
+      },
+      {
+        "id": "req-tool-rank-table",
+        "text": "The report ranks tools by tokens per call so expensive and cheap tools are visible at a glance.",
+        "status": "active",
+        "decision_ids": [
+          "decision-tool-success"
+        ],
+        "justification": "The success decision defines the ranked table as the outcome.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-tool-rank",
+            "outcome": "A tool table is ordered by tokens per call and its top entry is the most expensive tool in scope.",
+            "method": "Read the generated report."
+          }
+        ],
+        "justification_status": "supported"
+      },
+      {
+        "id": "req-tool-surface",
+        "text": "Per-tool tokens are reported as a section of the existing md/html/json report.",
+        "status": "active",
+        "decision_ids": [
+          "decision-tool-surface"
+        ],
+        "justification": "The surface decision keeps the analysis inside the current report.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-tool-section",
+            "outcome": "Running the CLI with the existing flags adds a per-tool tokens section without removing existing sections.",
+            "method": "Run the CLI and inspect the report."
+          }
+        ],
+        "justification_status": "supported"
+      },
+      {
+        "id": "req-tool-empty-project",
+        "text": "A project with no tool calls renders the per-tool tokens section as empty without an error.",
+        "status": "active",
+        "decision_ids": [
+          "decision-tool-eval-cases"
+        ],
+        "justification": "The evaluation-case decision requires graceful empty behavior.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-tool-empty",
+            "outcome": "Running the CLI on a project with zero tool calls exits 0 and shows no tools.",
+            "conditions": "A project whose sessions have no tool parts.",
+            "method": "Run the CLI and check the report and exit code."
+          }
+        ],
+        "justification_status": "supported"
+      },
+      {
+        "id": "req-cost-by-model",
+        "text": "The report shows, per model, the money spent on tool-call work, in USD to 2 decimals.",
+        "status": "active",
+        "decision_ids": [
+          "decision-cost-source",
+          "decision-cost-surface",
+          "decision-cost-currency"
+        ],
+        "justification": "The money decisions fix the source, the surface, and the precision.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-cost-model-row",
+            "outcome": "A money block lists each model with its total cost in USD to 2 decimals.",
+            "method": "Read the generated report."
+          }
+        ],
+        "justification_status": "supported"
+      },
+      {
+        "id": "req-cost-per-tool",
+        "text": "The report shows, per tool, the cost per call and the tool total, using the same step attribution as tokens.",
+        "status": "active",
+        "decision_ids": [
+          "decision-cost-metric",
+          "decision-cost-surface"
+        ],
+        "justification": "The metric decision fixes cost per call plus totals per tool.",
+        "acceptance_criteria": [
+          {
+            "id": "ac-cost-tool-call",
+            "outcome": "The tools table lists cost per call and total cost per tool name.",
+            "method": "Read the generated report."
+          },
+          {
+            "id": "ac-cost-tool-attribution",
+            "outcome": "Per-tool cost uses the same step attribution as tokens and the report flags possible over-count.",
+            "method": "Read the generated report."
+          }
+        ],
+        "justification_status": "supported"
+      }
+    ]
+  },
+  "evidence_register": {
+    "evidence": [
+      {
+        "id": "brief-tool-token-attribution",
+        "kind": "evidence",
+        "status": "recorded",
+        "dimensions": [],
+        "text": "The stakeholder wants a discovery pass on how to analyse how many tokens each tool use costs in the effort-meter report.",
+        "refs": [],
+        "source": "stakeholder message in this OpenCode session, 2026-12-12"
+      },
+      {
+        "id": "evidence-parent-classification",
+        "kind": "evidence",
+        "status": "recorded",
+        "dimensions": [],
+        "text": "The parent model-effort-comparison and skill-usage-analysis discoveries both confirmed the product as general with the repeatable-quality tag (evaluation overlay): a re-runnable benchmark of model effort.",
+        "refs": [],
+        "source": ".discovery/skill-usage-analysis/baseline.md, decision-classification-skill; .discovery/model-effort-comparison/baseline.md"
+      },
+      {
+        "id": "evidence-tokens-per-message",
+        "kind": "evidence",
+        "status": "recorded",
+        "dimensions": [],
+        "text": "Token usage is recorded only per assistant message (session_message.data.tokens = input/output/reasoning/cache), never per tool call. 15126 assistant messages carry tokens in the local opencode.db.",
+        "refs": [],
+        "source": "read of ~/.local/share/opencode/opencode.db, session_message.data.tokens, 2026-12-12"
+      },
+      {
+        "id": "evidence-tool-parts-per-message",
+        "kind": "evidence",
+        "status": "recorded",
+        "dimensions": [],
+        "text": "Tool calls live in session_part (type='tool', data.name) and 12617 of them are spread over 9541 messages; 59% of calls are the only tool call in their message, the rest share a response with up to 11 others. shell dominates (6390), then read (2802), edit (1162), execute (798), grep (611).",
+        "refs": [],
+        "source": "read of ~/.local/share/opencode/opencode.db, grouped counts over session_part type='tool', 2026-12-12"
+      },
+      {
+        "id": "evidence-token-estimate-single",
+        "kind": "evidence",
+        "status": "recorded",
+        "dimensions": [],
+        "text": "For messages with exactly one tool call, the average output+reasoning tokens per call differ a lot by tool: write ~2364, question ~1067, edit ~650, execute ~587, shell ~432, readonly read/grep/glob ~100-440. This is the clean, no-splitting subset of the data.",
+        "refs": [],
+        "source": "read of ~/.local/share/opencode/opencode.db, avg(output+reasoning) per single-tool message grouped by tool name, 2026-12-12"
+      },
+      {
+        "id": "evidence-code-tokens-read",
+        "kind": "evidence",
+        "status": "recorded",
+        "dimensions": [],
+        "text": "effort-meter.mjs already sums message tokens per model (functions around line 552-587) and reports input/output/reasoning/cache, but the tool breakdown (recordTool, buckets) is built only from session_part while tokens come only from session_message, so the two are merged only at the model level, never per tool.",
+        "refs": [],
+        "source": "source read of effort-meter.mjs, 2026-12-12"
+      },
+      {
+        "id": "answer-classification-tool",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder confirmed reusing the parent classification for this increment: general with the evaluation overlay (repeatable-quality).",
+        "dimensions": [],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-12"
+      },
+      {
+        "id": "answer-purpose-efficiency",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose cross-model efficiency as the primary purpose: compare tokens spent per tool call across models.",
+        "dimensions": [
+          "purpose"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-12"
+      },
+      {
+        "id": "answer-attribution-step",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose to attribute a whole assistant response's tokens to the tool(s) used in that response (the step), with no splitting between parallel calls.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 1, 2026-12-12"
+      },
+      {
+        "id": "answer-tool-metric",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose to show token kinds separately per tool (input / output / reasoning / cache), not a single blended number.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-12"
+      },
+      {
+        "id": "answer-tool-multicall",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose to attribute a response's tokens to every tool it used, accepting that per-tool sums can exceed the model total for multi-call responses, to be flagged in the report.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-12"
+      },
+      {
+        "id": "answer-tool-success",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder said success is a ranked table of tools by tokens, so expensive and cheap tools are visible at a glance.",
+        "dimensions": [
+          "success"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 2, 2026-12-12"
+      },
+      {
+        "id": "answer-tool-surface",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose a per-tool tokens section inside the existing report (same md/html/json), not a separate view.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-12"
+      },
+      {
+        "id": "answer-tool-inherit",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder confirmed owners and constraints are inherited unchanged from the parent effort-meter: the owner is both consumer and acceptance authority, and the source stays the local opencode.db read-only.",
+        "dimensions": [
+          "stakeholders",
+          "acceptance-owner",
+          "constraints"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-12"
+      },
+      {
+        "id": "answer-tool-eval-cases",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose existing sessions of one project as the representative case, plus the empty case: a project with no tool calls must render without error.",
+        "dimensions": [
+          "evaluation-cases"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, round 3, 2026-12-12"
+      },
+      {
+        "id": "answer-baseline-approval-tool",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder reviewed the per-tool token discovery baseline and confirmed it is sufficient; as acceptance owner they approved the representative and empty cases.",
+        "dimensions": [],
+        "refs": [],
+        "source": "stakeholder approval in the OpenCode question dialog, final round, 2026-12-12"
+      },
+      {
+        "id": "evidence-cost-per-message",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "OpenCode already stores money per assistant message: session_message.data.cost (USD), computed from provider pricing. 15146 messages in the local DB have cost > 0; the whole DB totals about $261. It is per message, so it carries the same attribution problem as tokens (per step, not per tool call).",
+        "dimensions": [
+          "scope",
+          "constraints"
+        ],
+        "refs": [],
+        "source": "read of ~/.local/share/opencode/opencode.db, session_message.data.cost, 2026-12-12"
+      },
+      {
+        "id": "evidence-cost-by-model",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "Cost by model in the local DB: local-deepseek-v4-flash ~$90, local-glm-5.3-flash ~$78, local-qwen4-35b ~$48, local-qwen3.8-flash-next ~$38, devhands deepseek-v4.1-flash ~$5. Local/self-hosted models show non-zero cost because OpenCode applies the provider price table.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "read of ~/.local/share/opencode/opencode.db, sum(cost) grouped by model, 2026-12-12"
+      },
+      {
+        "id": "evidence-cost-per-tool",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "Average cost per call on single-call responses: execute ~$0.021, edit ~$0.020, shell ~$0.019, write ~$0.016, read ~$0.016, grep ~$0.017, question ~$0.011, skill ~$0.010. Same clean no-splitting subset as the token estimate.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "read of ~/.local/share/opencode/opencode.db, avg(cost) per single-tool message grouped by tool, 2026-12-12"
+      },
+      {
+        "id": "evidence-readme-cost-out-of-scope",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The current README and report state that monetary cost is deliberately out of scope; the effort-meter report only exposes token counts. Adding money is a scope change to the same report.",
+        "dimensions": [
+          "scope",
+          "constraints"
+        ],
+        "refs": [],
+        "source": "README.md line 139 and effort-meter.mjs report notes, 2026-12-12"
+      },
+      {
+        "id": "answer-cost-source",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose to use OpenCode's per-message cost field as the price source, with no separate price table.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, cost round, 2026-12-12"
+      },
+      {
+        "id": "answer-cost-metric",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose to show cost per tool call (same step unit as tokens) plus totals by tool and for the report.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, cost round, 2026-12-12"
+      },
+      {
+        "id": "answer-cost-surface",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose a separate money block, broken down by model and by tool.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, cost round, 2026-12-12"
+      },
+      {
+        "id": "answer-cost-currency",
+        "kind": "evidence",
+        "status": "recorded",
+        "text": "The stakeholder chose USD rounded to 2 decimals.",
+        "dimensions": [
+          "scope"
+        ],
+        "refs": [],
+        "source": "stakeholder answer in the OpenCode question dialog, cost round, 2026-12-12"
+      }
+    ],
+    "findings": [
+      {
+        "id": "finding-tokens-per-message",
+        "text": "Token usage is stored only per assistant message, so per-tool cost is an attribution, not a direct measurement.",
+        "evidence_ids": [
+          "evidence-tokens-per-message"
+        ],
+        "assessment": "supported",
+        "rationale": "session_message.data.tokens is the only token source; tool parts carry no tokens.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-tool-parts-joinable",
+        "text": "Tool calls (session_part, type='tool') and their message's tokens can be joined by message_id, so a per-tool total is computable.",
+        "evidence_ids": [
+          "evidence-tool-parts-per-message",
+          "evidence-code-tokens-read"
+        ],
+        "assessment": "supported",
+        "rationale": "Both tables share message_id/session_id and the report already reads both.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-attribution-needed",
+        "text": "41% of tool calls share their response with other calls (up to 11), so any per-tool number needs an explicit attribution rule.",
+        "evidence_ids": [
+          "evidence-tool-parts-per-message"
+        ],
+        "assessment": "supported",
+        "rationale": "Grouped counts show 12617 calls over 9541 messages.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-single-call-clean",
+        "text": "59% of calls are the only call in their response, giving a clean subset; generation tokens per call clearly differ by tool.",
+        "evidence_ids": [
+          "evidence-token-estimate-single"
+        ],
+        "assessment": "supported",
+        "rationale": "Average output+reasoning per single-call message: write ~2364, edit ~650, shell ~432, read ~336.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-purpose-efficiency",
+        "text": "The analysis should compare models by tokens spent per tool call.",
+        "evidence_ids": [
+          "answer-purpose-efficiency"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose cross-model efficiency as the purpose.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-classification-continuity",
+        "text": "This increment belongs to the same evaluation effort as the parent discovery.",
+        "evidence_ids": [
+          "answer-classification-tool",
+          "evidence-parent-classification"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder confirmed the same classification.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-metric-per-kind",
+        "text": "The report shows token kinds per tool separately rather than one blended number.",
+        "evidence_ids": [
+          "answer-tool-metric"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose separate columns.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-multicall-attribution",
+        "text": "A response's tokens attach to every tool used in it, accepting possible over-count for batched responses.",
+        "evidence_ids": [
+          "answer-tool-multicall"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose whole-response attribution per tool.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-success-ranking",
+        "text": "Success is a ranked table of tools by tokens per call.",
+        "evidence_ids": [
+          "answer-tool-success"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder named this observable result.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-surface-section",
+        "text": "Per-tool tokens appear as a section of the existing report.",
+        "evidence_ids": [
+          "answer-tool-surface"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose the in-report section.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-inherit-owners",
+        "text": "Owners and constraints carry over unchanged from the parent effort-meter.",
+        "evidence_ids": [
+          "answer-tool-inherit"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder confirmed inheritance.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-eval-case-sessions",
+        "text": "The representative case is existing sessions of one project, plus the no-tool project.",
+        "evidence_ids": [
+          "answer-tool-eval-cases"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose these cases.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-per-message",
+        "text": "Money is stored per assistant message in session_message.data.cost, so per-tool cost is an attribution like tokens.",
+        "evidence_ids": [
+          "evidence-cost-per-message"
+        ],
+        "assessment": "supported",
+        "rationale": "data.cost is the only money source; tool parts carry no cost.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-no-price-table",
+        "text": "No separate price table is needed because OpenCode already computed data.cost from provider pricing.",
+        "evidence_ids": [
+          "evidence-cost-per-message"
+        ],
+        "assessment": "supported",
+        "rationale": "15146 messages carry a non-zero cost.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-per-tool-clean",
+        "text": "On single-call responses the cost per call differs by tool and is directly comparable.",
+        "evidence_ids": [
+          "evidence-cost-per-tool"
+        ],
+        "assessment": "supported",
+        "rationale": "execute ~$0.021, edit ~$0.020, shell ~$0.019, read ~$0.016 per call.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-scope-change",
+        "text": "Reporting money is a scope change to the current report, which states cost is out of scope.",
+        "evidence_ids": [
+          "evidence-readme-cost-out-of-scope"
+        ],
+        "assessment": "supported",
+        "rationale": "The README and report notes exclude cost today.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-metric",
+        "text": "The money metric is cost per tool call plus totals by tool and for the report.",
+        "evidence_ids": [
+          "answer-cost-metric"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose this metric.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-surface",
+        "text": "Money appears as a separate block, broken down by model and by tool.",
+        "evidence_ids": [
+          "answer-cost-surface"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose the separate block.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-currency",
+        "text": "Money is shown in USD to 2 decimals.",
+        "evidence_ids": [
+          "answer-cost-currency"
+        ],
+        "assessment": "supported",
+        "rationale": "The stakeholder chose USD with 2 decimals.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      },
+      {
+        "id": "finding-cost-pricing-caveat",
+        "text": "Money is only as correct as OpenCode's price table; local models show non-zero cost.",
+        "evidence_ids": [
+          "evidence-cost-by-model"
+        ],
+        "assessment": "supported",
+        "rationale": "Local models dominate the total with non-zero cost.",
+        "effective_assessment": "supported",
+        "disputed_evidence_ids": []
+      }
+    ]
+  },
+  "risk_register": {
+    "risks": [
+      {
+        "id": "risk-tool-overcount",
+        "kind": "risk",
+        "status": "resolved",
+        "text": "Per-tool token sums can exceed the model total because one response may batch several calls, which could mislead a reader comparing tool totals with the model total.",
+        "dimensions": [
+          "scope",
+          "constraints"
+        ],
+        "refs": [
+          "answer-tool-multicall",
+          "evidence-tool-parts-per-message"
+        ],
+        "blocking": false,
+        "resolution": "The report states the over-count and attributes a response's tokens to each tool it used, per the confirmed attribution decision.",
+        "scope": "requirements",
+        "requirement_ids": [
+          "req-tool-tokens-metrics"
+        ],
+        "severity": "noncritical"
+      },
+      {
+        "id": "risk-cost-pricing",
+        "kind": "risk",
+        "status": "resolved",
+        "text": "Cost is only as correct as OpenCode's price table: local/self-hosted models show non-zero cost, so a money number can look real while it is a modelled price.",
+        "dimensions": [
+          "constraints",
+          "scope"
+        ],
+        "refs": [
+          "evidence-cost-by-model"
+        ],
+        "blocking": false,
+        "resolution": "The report labels money as coming from OpenCode's price table and keeps it beside tokens, not as a billing source.",
+        "scope": "requirements",
+        "requirement_ids": [
+          "req-cost-by-model",
+          "req-cost-per-tool"
+        ],
+        "severity": "noncritical"
+      }
+    ]
+  },
+  "open_questions": {
+    "questions": [],
+    "frontier": []
+  },
+  "discovery_readiness_report": {
+    "status": "ready",
+    "review_subject": "c273c7625d396a0e94eea29f8d7dec9455a10e2d08db8ff0e6ecb465ff6008e3",
+    "condition_subject": "74868667ef435bc897b85b11787e1656674aecf587ffc7f42aebd030e9c44094",
+    "checks": [
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-purpose"
+        ],
+        "dimension": "purpose"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-metric",
+          "decision-tool-multicall",
+          "decision-tool-surface",
+          "decision-cost-source",
+          "decision-cost-metric",
+          "decision-cost-surface",
+          "decision-cost-currency"
+        ],
+        "dimension": "scope"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-inherit"
+        ],
+        "dimension": "stakeholders"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-success"
+        ],
+        "dimension": "success"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-inherit"
+        ],
+        "dimension": "constraints"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-eval-cases"
+        ],
+        "dimension": "evaluation-cases"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "pass",
+        "reason": "A supported decision covers the dimension.",
+        "basis": "deterministic",
+        "refs": [
+          "decision-tool-inherit"
+        ],
+        "dimension": "acceptance-owner"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "excluded",
+        "reason": "The dimension is inapplicable.",
+        "basis": "deterministic",
+        "refs": [],
+        "dimension": "accessible-task-completion"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "excluded",
+        "reason": "The dimension is inapplicable.",
+        "basis": "deterministic",
+        "refs": [],
+        "dimension": "authority"
+      },
+      {
+        "code": "dimension-coverage",
+        "outcome": "excluded",
+        "reason": "The dimension is inapplicable.",
+        "basis": "deterministic",
+        "refs": [],
+        "dimension": "information-handling"
+      },
+      {
+        "code": "catalog-criterion",
+        "outcome": "pass",
+        "reason": "The stakeholder reviewed the money-block baseline (4 decisions, 2 requirements, 1 risk) and confirmed it is sufficient.",
+        "basis": "recorded-review",
+        "refs": [
+          "review-baseline-stakeholder-cost"
+        ],
+        "criterion_id": "baseline-review",
+        "source": "general"
+      },
+      {
+        "code": "catalog-criterion",
+        "outcome": "pass",
+        "reason": "The acceptance owner approved rendering and empty-project checks for the money block.",
+        "basis": "recorded-review",
+        "refs": [
+          "review-evaluation-plan-acceptance-cost"
+        ],
+        "criterion_id": "evaluation-plan-review",
+        "source": "evaluation"
+      },
+      {
+        "code": "catalog-criterion",
+        "outcome": "excluded",
+        "reason": "The criterion is inapplicable.",
+        "basis": "recorded-approval",
+        "refs": [],
+        "criterion_id": "information-handling-approval",
+        "source": "security"
+      }
+    ],
+    "attestations": [
+      {
+        "id": "review-baseline-stakeholder-cost",
+        "criterion_id": "baseline-review",
+        "subject": "c273c7625d396a0e94eea29f8d7dec9455a10e2d08db8ff0e6ecb465ff6008e3",
+        "outcome": "passed",
+        "actor": "andrey.berezin",
+        "role": "stakeholder",
+        "source": "stakeholder approval in the OpenCode question dialog, cost round, 2026-12-12",
+        "rationale": "The stakeholder reviewed the money-block baseline (4 decisions, 2 requirements, 1 risk) and confirmed it is sufficient."
+      },
+      {
+        "id": "review-evaluation-plan-acceptance-cost",
+        "criterion_id": "evaluation-plan-review",
+        "subject": "c273c7625d396a0e94eea29f8d7dec9455a10e2d08db8ff0e6ecb465ff6008e3",
+        "outcome": "passed",
+        "actor": "andrey.berezin",
+        "role": "acceptance-owner",
+        "source": "stakeholder approval in the OpenCode question dialog, cost round, 2026-12-12",
+        "rationale": "The acceptance owner approved rendering and empty-project checks for the money block."
+      }
+    ],
+    "conditions": [],
+    "contradictions": []
+  }
+}
