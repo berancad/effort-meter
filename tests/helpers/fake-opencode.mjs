@@ -105,6 +105,7 @@ function writeSession(db, { root, model, message, spec }) {
       JSON.stringify({
         model: { id, providerID: provider },
         tokens: { input: 100, output: 50, reasoning: 10, cache: { read: 0, write: 0 } },
+        cost: 0.001,
         time: { created: mCreated, completed: mCompleted },
       }),
     );
@@ -147,6 +148,7 @@ function writeSession(db, { root, model, message, spec }) {
         JSON.stringify({
           model: { id, providerID: provider },
           tokens: { input: 10, output: 5, reasoning: 1, cache: { read: 0, write: 0 } },
+          cost: 0.001,
           time: { created: created + 1000 + s, completed: created + 1500 + s },
         }),
       );
